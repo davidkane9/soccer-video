@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "soccer-video"
+version = "0.1.0"
+description = "Turn raw fixed-camera soccer film into a cleaned game and a goals reel, then upload both to YouTube"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+  "numpy",
+  "scipy",
+  "pyyaml",
+  "opencv-python",
+  "ultralytics",
+  "google-api-python-client",
+  "google-auth-oauthlib",
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[project.scripts]
+soccer-video = "soccer_video.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["soccer_video*"]
+
+[tool.setuptools.package-data]
+soccer_video = ["default_config.yaml"]

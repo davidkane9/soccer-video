@@ -1,0 +1,50 @@
+# Default settings. Copy this file to config.yaml in the folder you run from
+# and change what you need; anything left out keeps the value here.
+
+court:
+  # Four corners of the playing area as fractions of the frame (x right, y down).
+  # Written by `soccer-video calibrate`. Order: the two ends of one goal line,
+  # then on around the court.
+  corners: null
+  length_m: 28.0      # goal line to goal line
+  width_m: 15.0
+  # Goal positions in court coordinates: x runs 0..1 from the first goal line
+  # to the other, y runs 0..1 across the court.
+  goals: [[0.0, 0.5], [1.0, 0.5]]
+  margin: 0.04        # how far outside the lines a player still counts as on court
+
+detect:
+  fps: 4              # frames per second that are analysed
+  width: 1280         # frames are scaled to this width before detection
+  model: yolo11n.pt   # downloaded on first use
+  device: null        # null picks Apple GPU (mps) when available, else cpu
+  player_conf: 0.30
+  ball_conf: 0.12
+
+play:
+  trim_start: 0       # seconds to drop at the start of the film, before any analysis
+  trim_end: 0         # seconds to drop at the end
+  min_players: 8      # fewer than this on court means no game is on
+  speed_mps: 0.9      # upper-quartile player speed above this counts as play
+  smooth_s: 5         # smoothing window for speed and player count
+  max_pause_kept_s: 25  # pauses shorter than this stay in the cleaned game
+  min_play_s: 20      # bursts of activity shorter than this are dropped
+  pad_s: 2            # extra footage kept either side of each stretch of play
+
+goals:
+  min_lull_s: 4       # a goal is followed by a pause at least this long
+  max_lull_s: 120
+  goal_radius_m: 4.0  # ball within this distance of a goal counts as at the goal
+  center_radius_m: 3.5
+  threshold: 0.5      # candidates scoring at least this are treated as goals
+  pre_s: 30           # footage kept before each goal
+  post_s: 5           # footage kept after each goal
+
+cut:
+  reencode: false     # false = fast, lossless, cuts land on keyframes (within a second or two)
+
+youtube:
+  privacy: private    # private, unlisted or public
+  category_id: "17"   # Sports
+  client_secret: client_secret.json
+  token: token.json

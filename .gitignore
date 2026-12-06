@@ -1,0 +1,18 @@
+# Results and video never go to GitHub
+out/
+*.mp4
+*.mov
+*.mkv
+*.MP4
+*.MOV
+
+# YouTube credentials
+client_secret*.json
+token.json
+
+# Model weights, Python
+*.pt
+.venv/
+__pycache__/
+*.egg-info/
+.pytest_cache/
