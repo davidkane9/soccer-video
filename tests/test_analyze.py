@@ -47,8 +47,9 @@ def test_play_excludes_breaks_and_empty_court(tmp_path, cfg):
     assert mask[200:215].all()        # the short pause after a goal stays in the game
 
 
-def test_goals_found_and_save_rejected(tmp_path, cfg):
-    sec = summary(tmp_path, cfg)
+@pytest.mark.parametrize("seed", range(1, 11))
+def test_goals_found_and_save_rejected(tmp_path, cfg, seed):
+    sec = summary(tmp_path, cfg, seed=seed)
     candidates = analyze.goal_candidates(sec, cfg)
     goals = [c for c in candidates if c.score >= cfg["goals"]["threshold"]]
     assert len(goals) == 2

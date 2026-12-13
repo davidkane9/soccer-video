@@ -182,8 +182,10 @@ def goal_candidates(sec: Seconds, cfg: dict) -> list[Candidate]:
         w0, w1 = max(0, a - 3), min(n, a + 5)
         at_goal = [_near(sec.ball[w0:w1], pt, g["goal_radius_m"], scale) for pt in goals]
         hits = [int(x.sum()) for x in at_goal]
-        # Ball at the centre spot before the restart.
-        r0, r1 = max(a, b - 8), min(n, b + 2)
+        # Ball at the centre spot before the restart. The window stops at the
+        # restart: once play resumes the ball often crosses the middle anyway,
+        # which made saves and goal kicks look like goals.
+        r0, r1 = max(a, b - 8), b
         at_center = _near(sec.ball[r0:r1], (0.5, 0.5), g["center_radius_m"], scale)
         ball_seen = bool(np.isfinite(sec.ball[w0:r1, 0]).any())
 
