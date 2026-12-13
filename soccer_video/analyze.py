@@ -16,13 +16,16 @@ import numpy as np
 from scipy.ndimage import median_filter
 from scipy.optimize import linear_sum_assignment
 
+from . import court
+
 
 # ---------------------------------------------------------------- loading
 
-def load_detections(path: Path) -> tuple[np.ndarray, list[np.ndarray], list[np.ndarray | None]]:
-    """Return frame times, player positions per frame, ball position per frame."""
+def load_detections(path: Path) -> tuple[np.ndarray, list[np.ndarray], list[np.ndarray]]:
+    """Return frame times, player positions per frame, and every ball-like
+    object per frame as rows of (x, y, confidence)."""
     players: dict[float, list] = defaultdict(list)
-    ball: dict[float, tuple] = {}
+    balls: dict[float, list] = defaultdict(list)
     times: set[float] = set()
     with gzip.open(path, "rt", newline="") as fh:
         for row in csv.DictReader(fh):
@@ -31,13 +34,77 @@ def load_detections(path: Path) -> tuple[np.ndarray, list[np.ndarray], list[np.n
             if row["kind"] == "p":
                 players[t].append((float(row["x"]), float(row["y"])))
             elif row["kind"] == "b":
-                ball[t] = (float(row["x"]), float(row["y"]))
+                balls[t].append((float(row["x"]), float(row["y"]), float(row["conf"] or 0)))
     order = np.array(sorted(times))
     return (
         order,
         [np.array(players.get(t, []), dtype=float).reshape(-1, 2) for t in order],
-        [np.array(ball[t]) if t in ball else None for t in order],
+        [np.array(balls.get(t, []), dtype=float).reshape(-1, 3) for t in order],
     )
+
+
+# ---------------------------------------------------------------- the game ball
+
+# Cones, bottles and spare balls are often taken for a ball, and with more
+# confidence than the game ball. They stay put, so anything seen within
+# STATIC_RADIUS of the same spot in at least STATIC_FRAC of the frames of a
+# STATIC_WINDOW_S window is ignored. The window is much longer than a pause
+# in play, so the game ball waiting for a restart is kept. The radius is a
+# fraction of the frame, not metres: a detection wobbles by a pixel or two,
+# which at the far end of the court is well over a metre.
+STATIC_WINDOW_S = 180.0
+STATIC_FRAC = 0.2
+STATIC_RADIUS = 0.004
+
+
+def game_ball(times: np.ndarray, balls: list[np.ndarray], corners) -> list[np.ndarray | None]:
+    """Pick the game ball in each frame: the most confident object that is not static."""
+    frame = np.concatenate([np.full(len(b), i) for i, b in enumerate(balls)] + [np.zeros(0, int)]).astype(int)
+    if len(frame) == 0:
+        return [None] * len(times)
+    det = np.concatenate([b for b in balls if len(b)])
+    t = times[frame]
+    in_image = court.to_court(np.linalg.inv(court.homography(corners)), det[:, :2])
+    cell = np.floor(in_image / STATIC_RADIUS).astype(int)
+    by_cell: dict[tuple, list] = defaultdict(list)
+    for (cx, cy), when in zip(map(tuple, cell), t):
+        by_cell[(cx, cy)].append(when)
+    by_cell = {k: np.unique(v) for k, v in by_cell.items()}
+
+    step = float(np.median(np.diff(times))) if len(times) > 1 else 1.0
+    half = STATIC_WINDOW_S / 2
+    static = np.zeros(len(det), bool)
+    usual = np.zeros(len(det), int)   # how many objects are normally seen at this spot
+    for k, ((cx, cy), when) in enumerate(zip(map(tuple, cell), t)):
+        lo, hi = max(times[0], when - half), min(times[-1], when + half)
+        seen = 0
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                near = by_cell.get((cx + dx, cy + dy))
+                if near is not None:
+                    seen += np.searchsorted(near, hi, "right") - np.searchsorted(near, lo, "left")
+        frames_in_window = (hi - lo) / step + 1
+        static[k] = seen >= STATIC_FRAC * frames_in_window
+        usual[k] = max(1, round(seen / frames_in_window))
+
+    # The game ball beside a cone (say, one marking the restart spot) shares its
+    # spot. If a static spot shows more objects than usual in a frame, the
+    # least confident of them is taken to be the ball.
+    for i in np.unique(frame[static]):
+        here = np.flatnonzero(frame == i)
+        for k in here[static[here]]:
+            group = here[(np.abs(cell[here] - cell[k]) <= 1).all(axis=1)]
+            if len(group) > usual[k] and static[group].all():
+                static[group[np.argmin(det[group, 2])]] = False
+
+    out: list[np.ndarray | None] = [None] * len(times)
+    best = np.full(len(times), -1.0)
+    for k in np.flatnonzero(~static):
+        i = frame[k]
+        if det[k, 2] > best[i]:
+            best[i] = det[k, 2]
+            out[i] = det[k, :2].copy()
+    return out
 
 
 # ---------------------------------------------------------------- per-second summary
@@ -64,10 +131,11 @@ def _frame_speed(a: np.ndarray, b: np.ndarray, dt: float, scale: np.ndarray, max
     return float(np.percentile(speeds, 75)) if len(speeds) >= 3 else np.nan
 
 
-def summarize(times: np.ndarray, players: list[np.ndarray], ball: list, cfg: dict) -> Seconds:
+def summarize(times: np.ndarray, players: list[np.ndarray], balls: list[np.ndarray], cfg: dict) -> Seconds:
     scale = np.array([cfg["court"]["length_m"], cfg["court"]["width_m"]])
     if len(times) < 2:
         raise SystemExit("No frames in the detections file.")
+    ball = game_ball(times, balls, cfg["court"]["corners"])
     step = float(np.median(np.diff(times)))
     lag = max(1, round(1.0 / step))  # compare frames about one second apart
 

@@ -60,6 +60,16 @@ def test_goals_found_and_save_rejected(tmp_path, cfg, seed):
     assert save and save[0].score < cfg["goals"]["threshold"]
 
 
+def test_static_objects_are_not_taken_for_the_ball(tmp_path, cfg):
+    # A cone beside goal 0 and one on the centre spot, both detected more
+    # confidently than the ball: if taken for it, every pause would look like a goal.
+    sec = summary(tmp_path, cfg, cones=[(0.03, 0.55), (0.5, 0.5)])
+    candidates = analyze.goal_candidates(sec, cfg)
+    goals = [c for c in candidates if c.score >= cfg["goals"]["threshold"]]
+    assert [round(g.time / 10) for g in goals] == [round(t / 10) for t in simulate.GOALS]
+    assert not np.isfinite(sec.ball[10:50, 0]).any()   # empty court: only the cones are there
+
+
 def test_runs_without_any_ball_detections(tmp_path, cfg):
     sec = summary(tmp_path, cfg, with_ball=False)
     candidates = analyze.goal_candidates(sec, cfg)

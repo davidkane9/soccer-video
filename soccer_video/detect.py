@@ -68,16 +68,17 @@ def run(film: str, out_path: Path, cfg: dict) -> None:
                 for (x, y), c in zip(pos[keep], confs[people][keep]):
                     writer.writerow([f"{t:.2f}", "p", f"{x:.4f}", f"{y:.4f}", f"{c:.2f}"])
 
+            # Every ball-like object is kept, not just the likeliest: cones and
+            # spare balls often outscore the game ball, and analyze removes
+            # them because they do not move.
             balls = (cls == BALL) & (confs >= dcfg["ball_conf"])
             if balls.any():
                 b = xyxy[balls]
                 mid = np.c_[(b[:, 0] + b[:, 2]) / 2 / fw_, (b[:, 1] + b[:, 3]) / 2 / fh_]
                 pos = court.to_court(h, mid)
                 keep = court.on_court(pos, margin + 0.05)
-                if keep.any():
-                    best = np.argmax(np.where(keep, confs[balls], -1))
-                    writer.writerow([f"{t:.2f}", "b", f"{pos[best, 0]:.4f}", f"{pos[best, 1]:.4f}",
-                                     f"{confs[balls][best]:.2f}"])
+                for (x, y), c in zip(pos[keep], confs[balls][keep]):
+                    writer.writerow([f"{t:.2f}", "b", f"{x:.4f}", f"{y:.4f}", f"{c:.2f}"])
 
             now = time.time()
             if now - last_report > 30:

@@ -51,7 +51,9 @@ def phase(t: float):
     return 12, 2.6, target, "play"
 
 
-def write(path: Path, fps: int = 4, with_ball: bool = True, seed: int = 1) -> None:
+def write(path: Path, fps: int = 4, with_ball: bool = True, seed: int = 1,
+          cones: list[tuple[float, float]] = ()) -> None:
+    """cones: fixed spots the detector mistakes for a ball, more confidently than the real one."""
     rng = np.random.default_rng(seed)
     pos = rng.uniform(0.1, 0.9, size=(12, 2))
     heading = rng.uniform(0, 2 * np.pi, size=12)
@@ -71,6 +73,8 @@ def write(path: Path, fps: int = 4, with_ball: bool = True, seed: int = 1) -> No
             jitter = rng.normal(0, 0.003, size=(12, 2))  # detector noise
             for x, y in (pos + jitter)[:n]:
                 w.writerow([f"{t:.2f}", "p", f"{x:.4f}", f"{y:.4f}", "0.80"])
+            for cx, cy in cones:
+                w.writerow([f"{t:.2f}", "b", f"{cx + rng.normal(0, 0.0005):.4f}", f"{cy + rng.normal(0, 0.0005):.4f}", "0.85"])
             if with_ball and ball is not None and rng.random() < 0.6:  # the ball is often missed
                 if ball == "play":
                     ball = (float(np.clip(target + rng.normal(0, 0.12), 0.2, 0.8)), float(rng.uniform(0.1, 0.9)))

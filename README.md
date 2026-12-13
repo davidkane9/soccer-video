@@ -67,6 +67,8 @@ The ball is small and often hidden, so a goal is not detected directly. Instead,
 
 The restart from the middle counts most, because it is what separates a goal from a save or a goal kick. A goal that is restarted quickly from somewhere else will be missed. If the ball is never detected around a pause, only the third signal is used.
 
+The detector often mistakes cones, bottles and spare balls for the ball, and is surer about them than about the real one. Anything that stays in the same place for a long time is therefore ignored, so cones can stay out, including one marking the restart spot.
+
 ## Tuning
 
 Copy the settings you want to change from `soccer_video/default_config.yaml` into `config.yaml`. Then re-run `soccer-video analyze FILM` (seconds) and look at the CSV files. The ones most likely to need changing:
