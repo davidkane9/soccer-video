@@ -236,6 +236,8 @@ def goal_candidates(sec: Seconds, cfg: dict) -> list[Candidate]:
     g, c = cfg["goals"], cfg["court"]
     scale = np.array([c["length_m"], c["width_m"]])
     goals = [np.array(pt, dtype=float) for pt in c["goals"]]
+    centre = (goals[0] + goals[1]) / 2          # the restart spot: halfway between the goals
+    span = max(abs(goals[1][0] - goals[0][0]), 1e-6)
     mov = moving(sec, cfg)
     in_game = play_mask(sec, cfg)
     n = len(sec)
@@ -256,17 +258,18 @@ def goal_candidates(sec: Seconds, cfg: dict) -> list[Candidate]:
         # restart. In open play the ball often crosses the middle, which made
         # saves and goal kicks look like goals.
         r0, r1 = max(a + 2, b - 8), b
-        at_center = _near(sec.ball[r0:r1], (0.5, 0.5), g["center_radius_m"], scale)
+        at_center = _near(sec.ball[r0:r1], centre, g["center_radius_m"], scale)
         ball_seen = bool(np.isfinite(sec.ball[w0:r1, 0]).any())
 
         # Players bunched toward one end before the pause, spread about the middle after it.
-        pre = float(sec.cx[max(0, a - 4):a].mean())
-        post = float(sec.cx[max(a, b - 3):b].mean())
-        attack = float(np.clip((abs(pre - 0.5) - 0.03) / 0.10, 0, 1))
-        centred = float(np.clip(1 - abs(post - 0.5) / 0.12, 0, 1))
+        # Measured from the centre, as a share of the distance between the goals.
+        pre = (float(sec.cx[max(0, a - 4):a].mean()) - centre[0]) / span
+        post = (float(sec.cx[max(a, b - 3):b].mean()) - centre[0]) / span
+        attack = float(np.clip((abs(pre) - 0.03) / 0.10, 0, 1))
+        centred = float(np.clip(1 - abs(post) / 0.12, 0, 1))
         players_reset = (attack + centred) / 2
 
-        end = int(np.argmax(hits)) if max(hits) else int(pre > 0.5)
+        end = int(np.argmax(hits)) if max(hits) else int((pre > 0) == (goals[1][0] > goals[0][0]))
         if ball_seen:
             ball_goal = min(1.0, max(hits) / 2)
             ball_center = min(1.0, int(at_center.sum()) / 2)

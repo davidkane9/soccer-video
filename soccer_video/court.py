@@ -17,7 +17,7 @@ def homography(corners: list[list[float]]) -> np.ndarray:
     """3x3 matrix taking image fractions to court coordinates."""
     src = np.asarray(corners, dtype=np.float64)
     if src.shape != (4, 2):
-        raise SystemExit("court.corners must be four [x, y] pairs. Run: soccer-video calibrate FILM")
+        raise SystemExit("court.corners must be four [x, y] pairs.")
     rows = []
     for (x, y), (u, v) in zip(src, _COURT_CORNERS):
         rows.append([x, y, 1, 0, 0, 0, -u * x, -u * y, -u])

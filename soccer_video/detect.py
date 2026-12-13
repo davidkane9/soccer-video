@@ -26,6 +26,16 @@ def _device(requested: str | None) -> str:
     return "mps" if torch.backends.mps.is_available() else "cpu"
 
 
+def model_path(name: str) -> str:
+    """Where the detection model lives. A bare name such as yolo11n.pt is kept in
+    ~/.cache/soccer-video (downloaded there on first use), so running the tool
+    from any folder neither clutters it nor downloads the model again."""
+    path = Path(name).expanduser()
+    if path.is_absolute() or path.exists():
+        return str(path)
+    return str(Path.home() / ".cache" / "soccer-video" / name)
+
+
 def run(film: str, out_path: Path, cfg: dict) -> None:
     from ultralytics import YOLO
 
@@ -34,7 +44,7 @@ def run(film: str, out_path: Path, cfg: dict) -> None:
     info = video.probe(film)
     start = float(pcfg["trim_start"])
     end = info["duration"] - float(pcfg["trim_end"])
-    model = YOLO(dcfg["model"])
+    model = YOLO(model_path(dcfg["model"]))
     device = _device(dcfg["device"])
     conf = min(dcfg["player_conf"], dcfg["ball_conf"])
     margin = ccfg["margin"]

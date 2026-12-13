@@ -1,22 +1,33 @@
 # Default settings. Copy this file to config.yaml in the folder you run from
 # and change what you need; anything left out keeps the value here.
 
+arena:
+  # The walled indoor arena. Its size is fixed; the camera moves from game to
+  # game, so its view is found again for each film, starting from this one.
+  length_m: 40.6      # end wall to end wall
+  width_m: 23.1       # far wall to near wall
+  # The camera's view in reference.jpg (a frame 1920 pixels wide, from an
+  # earlier game). Each film is matched against that picture to see how the
+  # camera has turned, then fitted to the walls.
+  view:
+    f: 900.0          # the camera's focal length in pixels: fixed, the rest is found
+    rvec: [-0.91564, 0.33164, 0.66452]
+    t: [-14.7048, -19.6988, 37.8015]
+
 court:
-  # Four corners of the playing area as fractions of the frame (x right, y down).
-  # Written by `soccer-video calibrate`. Order: the two ends of one goal line,
-  # then on around the court.
+  # Found for each film from the arena above and saved in its working folder:
+  # where the court's corners fall in the picture, as fractions of the frame,
+  # its size, and the goals in court coordinates (0..1 along, 0..1 across).
   corners: null
-  length_m: 28.0      # goal line to goal line
+  length_m: 28.0
   width_m: 15.0
-  # Goal positions in court coordinates: x runs 0..1 from the first goal line
-  # to the other, y runs 0..1 across the court.
   goals: [[0.0, 0.5], [1.0, 0.5]]
-  margin: 0.04        # how far outside the lines a player still counts as on court
+  margin: 0.04        # how far outside the walls a player still counts as on court
 
 detect:
   fps: 4              # frames per second that are analysed
   width: 1280         # frames are scaled to this width before detection
-  model: yolo11n.pt   # downloaded on first use
+  model: yolo11n.pt   # kept in ~/.cache/soccer-video, downloaded there on first use
   device: null        # null picks Apple GPU (mps) when available, else cpu
   player_conf: 0.30
   ball_conf: 0.12
