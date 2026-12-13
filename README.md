@@ -79,6 +79,7 @@ Copy the settings you want to change from `soccer_video/default_config.yaml` int
 | `play.min_players` | Lower it for small-sided games |
 | `play.max_pause_kept_s` | Pauses shorter than this count as part of play, so they can be goal candidates |
 | `play.trim_start`, `play.trim_end` | Seconds to drop from the ends of the film, such as a warm-up that looks like play |
+| `goals.goal_radius_m` | How close the ball must come to a goal. Raise it if the goals are placed roughly or the camera is far away. |
 | `goals.threshold` | Lower it if goals are missed; raise it if there are false ones. Compare with the scores in `candidates.csv`. |
 | `court.length_m`, `court.width_m` | Set to the real size of the court |
 | `court.goals` | Move these if the goals are not at the middle of each end |

@@ -33,7 +33,7 @@ play:
 goals:
   min_lull_s: 4       # a goal is followed by a pause at least this long
   max_lull_s: 120
-  goal_radius_m: 4.0  # ball within this distance of a goal counts as at the goal
+  goal_radius_m: 2.0  # ball within this distance of a goal counts as at the goal
   center_radius_m: 3.5
   threshold: 0.5      # candidates scoring at least this are treated as goals
   pre_s: 30           # footage kept before each goal
