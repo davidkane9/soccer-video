@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "soccer-video"
 version = "0.1.0"
-description = "Turn raw fixed-camera soccer film into a cleaned game and a goals reel, then upload both to YouTube"
+description = "Turn raw fixed-camera soccer film into a goals reel"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
@@ -14,8 +14,6 @@ dependencies = [
   "pyyaml",
   "opencv-python",
   "ultralytics",
-  "google-api-python-client",
-  "google-auth-oauthlib",
 ]
 
 [project.optional-dependencies]

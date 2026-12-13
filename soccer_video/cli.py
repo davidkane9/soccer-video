@@ -36,51 +36,23 @@ def step_analyze(args, cfg) -> None:
     if not (folder / "detections.csv.gz").exists():
         raise SystemExit(f"{folder / 'detections.csv.gz'} not found. Run: soccer-video detect FILM")
     stats = analyze.run(folder, cfg)
-    print(f"Play: {stats['segments']} stretches, {stats['kept_s'] / 60:.0f} of {stats['film_s'] / 60:.0f} min kept")
     print(f"Goals: {stats['goals']} found ({stats['candidates']} pauses considered) -> {folder / 'goals.csv'}")
 
 
 def step_cut(args, cfg) -> None:
     folder = out_dir(args.film, args.out)
-    if not (folder / "segments.csv").exists():
-        raise SystemExit(f"{folder / 'segments.csv'} not found. Run: soccer-video analyze FILM")
+    if not (folder / "goals.csv").exists():
+        raise SystemExit(f"{folder / 'goals.csv'} not found. Run: soccer-video analyze FILM")
     duration = video.probe(args.film)["duration"]
-    suffix = cut.output_suffix(args.film)
-    reencode = cfg["cut"]["reencode"]
-
-    segments = cut.merge(analyze.read_segments(folder / "segments.csv"), 0.0, duration)
-    if segments:
-        cut.cut(args.film, segments, folder / f"game{suffix}", reencode)
-        print(f"Wrote {folder / f'game{suffix}'}")
-    else:
-        print("No play found, so no cleaned game was written.")
-
     g = cfg["goals"]
     ranges = cut.goal_ranges(analyze.read_goal_times(folder / "goals.csv"), g["pre_s"], g["post_s"], duration)
-    highlights = folder / f"highlights{suffix}"
+    highlights = folder / f"highlights{cut.output_suffix(args.film)}"
     if ranges:
-        cut.cut(args.film, ranges, highlights, reencode)
+        cut.cut(args.film, ranges, highlights, cfg["cut"]["reencode"])
         print(f"Wrote {highlights} ({len(ranges)} clips)")
     else:
         highlights.unlink(missing_ok=True)
         print("No goals listed in goals.csv, so no highlights were written.")
-
-
-def step_upload(args, cfg) -> None:
-    from . import upload
-
-    folder = out_dir(args.film, args.out)
-    suffix = cut.output_suffix(args.film)
-    name = args.name or Path(args.film).stem
-    upload.upload_all(
-        folder,
-        {
-            "game": (folder / f"game{suffix}", f"{name} (full game)"),
-            "highlights": (folder / f"highlights{suffix}", f"{name} (goals)"),
-        },
-        args.description,
-        cfg,
-    )
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -98,15 +70,10 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--at", type=float, default=60, help="second of the film to show (default: 60)")
     p = add("detect", "find players and the ball (slow; done once per film)")
     p.add_argument("--force", action="store_true")
-    add("analyze", "work out the stretches of play and the goals")
-    add("cut", "write game and highlights videos from segments.csv and goals.csv")
-    p_upload = add("upload", "upload both videos to YouTube")
-    p_run = add("run", "detect, analyze, cut and upload")
-    p_run.add_argument("--force", action="store_true", help="redo detection even if already done")
-    p_run.add_argument("--no-upload", action="store_true")
-    for p in (p_upload, p_run):
-        p.add_argument("--name", help="title stem for YouTube (default: the file name)")
-        p.add_argument("--description", default="", help="YouTube description")
+    add("analyze", "work out when the goals were scored")
+    add("cut", "write the highlights video from goals.csv")
+    p = add("run", "detect, analyze and cut: raw film in, highlights out")
+    p.add_argument("--force", action="store_true", help="redo detection even if already done")
 
     args = parser.parse_args(argv)
     cfg = config.load(args.config)
@@ -124,14 +91,10 @@ def main(argv: list[str] | None = None) -> None:
         step_analyze(args, cfg)
     elif args.step == "cut":
         step_cut(args, cfg)
-    elif args.step == "upload":
-        step_upload(args, cfg)
     elif args.step == "run":
         step_detect(args, cfg)
         step_analyze(args, cfg)
         step_cut(args, cfg)
-        if not args.no_upload:
-            step_upload(args, cfg)
 
 
 if __name__ == "__main__":

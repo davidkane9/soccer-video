@@ -6,10 +6,6 @@ out/
 *.MP4
 *.MOV
 
-# YouTube credentials
-client_secret*.json
-token.json
-
 # Model weights, Python
 *.pt
 .venv/

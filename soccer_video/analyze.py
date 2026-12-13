@@ -1,4 +1,4 @@
-"""Turn detections into stretches of play and goal times.
+"""Turn detections into goal times.
 
 Everything here works on one-second summaries of the film, so it runs in a
 moment and can be re-run freely while tuning config.yaml.
@@ -129,7 +129,7 @@ def moving(sec: Seconds, cfg: dict) -> np.ndarray:
 # ---------------------------------------------------------------- play
 
 def play_mask(sec: Seconds, cfg: dict) -> np.ndarray:
-    """True for each second that belongs in the cleaned game."""
+    """True for each second that is part of a game in progress (short pauses included)."""
     p = cfg["play"]
     mask = moving(sec, cfg).copy()
     for a, b in runs(~mask):  # short pauses stay in
@@ -139,18 +139,6 @@ def play_mask(sec: Seconds, cfg: dict) -> np.ndarray:
         if b - a < p["min_play_s"]:
             mask[a:b] = False
     return mask
-
-
-def play_segments(sec: Seconds, cfg: dict) -> list[tuple[float, float]]:
-    pad = cfg["play"]["pad_s"]
-    out: list[list[float]] = []
-    for a, b in runs(play_mask(sec, cfg)):
-        start, end = max(0, a - pad), min(len(sec), b + pad)
-        if out and start <= out[-1][1]:
-            out[-1][1] = end
-        else:
-            out.append([start, end])
-    return [(sec.t0 + a, sec.t0 + b) for a, b in out]
 
 
 # ---------------------------------------------------------------- goals
@@ -242,7 +230,6 @@ def parse_time(text: str) -> float:
 
 
 def write_outputs(out_dir: Path, sec: Seconds, cfg: dict) -> dict:
-    segments = play_segments(sec, cfg)
     candidates = goal_candidates(sec, cfg)
     goals = [c for c in candidates if c.score >= cfg["goals"]["threshold"]]
     in_game = play_mask(sec, cfg)
@@ -256,12 +243,6 @@ def write_outputs(out_dir: Path, sec: Seconds, cfg: dict) -> dict:
                         round(sec.cx[i], 3), "" if np.isnan(bx) else round(bx, 3),
                         "" if np.isnan(by) else round(by, 3), int(in_game[i])])
 
-    with open(out_dir / "segments.csv", "w", newline="") as fh:
-        w = csv.writer(fh)
-        w.writerow(["start", "end", "start_clock", "end_clock"])
-        for a, b in segments:
-            w.writerow([a, b, clock(a), clock(b)])
-
     def rows(items):
         yield ["time", "clock", "score", "goal", "lull_s", "ball_at_goal", "ball_at_center", "players_reset"]
         for c in items:
@@ -273,14 +254,7 @@ def write_outputs(out_dir: Path, sec: Seconds, cfg: dict) -> dict:
         with open(out_dir / name, "w", newline="") as fh:
             csv.writer(fh).writerows(rows(items))
 
-    kept = sum(b - a for a, b in segments)
-    return {"segments": len(segments), "kept_s": kept, "film_s": len(sec),
-            "candidates": len(candidates), "goals": len(goals)}
-
-
-def read_segments(path: Path) -> list[tuple[float, float]]:
-    with open(path, newline="") as fh:
-        return [(parse_time(r["start"]), parse_time(r["end"])) for r in csv.DictReader(fh)]
+    return {"candidates": len(candidates), "goals": len(goals)}
 
 
 def read_goal_times(path: Path) -> list[float]:

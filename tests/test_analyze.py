@@ -73,10 +73,7 @@ def test_outputs_round_trip(tmp_path, cfg):
     stats = analyze.write_outputs(tmp_path, sec, cfg)
     assert stats["goals"] == 2
     assert len(analyze.read_goal_times(tmp_path / "goals.csv")) == 2
-    segments = analyze.read_segments(tmp_path / "segments.csv")
-    assert 2 <= len(segments) <= 3
-    kept = sum(b - a for a, b in segments)
-    assert 520 <= kept <= 580  # 560 s of game in the simulated film
+    assert not (tmp_path / "segments.csv").exists()
 
 
 def test_goal_ranges_merge_and_clip():
