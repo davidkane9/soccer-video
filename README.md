@@ -8,6 +8,16 @@ soccer-video ~/Desktop/soccer/raw.MP4
 
 → `~/Desktop/soccer/highlights.mp4`
 
+If the camera saved the game as several clips, give it the folder they are in instead:
+
+```
+soccer-video ~/Desktop/soccer/tuesday
+```
+
+→ `~/Desktop/soccer/tuesday/highlights.mp4`
+
+The clips are joined in the order they were filmed (by the recording time each one carries, or by name if they have none). The joined film is only kept while the command runs. Every video in the folder counts as a clip of the game, except ones whose names start with `highlights`, so keep other videos out of it.
+
 The tool cannot tell a goal from a near miss well enough on its own, so it picks out the 80 moments most likely to be goals and shows them to you in your browser. You press one key for each. That takes about seven minutes for a game. Everything runs on your own computer with free tools.
 
 ## Setup (once)
@@ -26,9 +36,8 @@ Run `soccer-video` with that environment active (`source .venv/bin/activate` in 
 ## Each game
 
 1. Film the game with the camera up high, seeing the whole floor and both goals.
-2. After a goal, **restart from the middle**, halfway between the goals. The line-up for the restart is one of the things the tool looks for.
-3. Run `soccer-video FILM`.
-4. When your browser opens, go through the clips (see below), then press **Done**.
+2. Run `soccer-video FILM` (or `soccer-video FOLDER`).
+3. When your browser opens, go through the clips (see below), then press **Done**.
 
 A 75-minute 4K film takes about 20 minutes on an Apple Silicon Mac before the review opens, nearly all of it spent finding players and the ball. The highlights are written as `highlights.mp4` (or `.mov`, matching the film) beside the film. If a file of that name is already there and the tool did not write it, the new one is called `highlights-2.mp4` instead: nothing of yours is overwritten.
 
@@ -51,7 +60,7 @@ Your answers are saved as you give them. If you stop part-way, running the comma
 
 In the one game checked so far, the 80 clips included 20 of the 21 goals in a reel cut by hand.
 
-Working files go in a hidden `.soccer-video` folder beside the film. Running the command again reuses the slow steps; add `--redo` to do them again, or `--redo-arena` to find only the arena and goals again (quick: the players and ball already found are kept). A new film with the same name as an old one is noticed and done from the start. Among the working files:
+Working files go in a hidden `.soccer-video` folder beside the film (inside the folder, if you gave a folder of clips). Running the command again reuses the slow steps; add `--redo` to do them again, or `--redo-arena` to find only the arena and goals again (quick: the players and ball already found are kept). A new film with the same name as an old one is noticed and done from the start. Among the working files:
 
 | File | Contents |
 |------|----------|
@@ -71,12 +80,13 @@ Working files go in a hidden `.soccer-video` folder beside the film. Running the
 
 **Players and ball.** YOLO finds players and ball-like objects four times a second. Cones, bottles and spare balls are often taken for the ball, so anything that stays in one place for a long time is ignored.
 
-**Possible goals.** No single sign of a goal is dependable from this camera: the ball is often hidden in a crowd at the goal mouth, and play barely pauses afterwards. So every second of the game is scored on ten weak signs together, among them:
+**Possible goals.** No single sign of a goal is dependable from this camera: the ball is often hidden in a crowd at the goal mouth, and play barely pauses afterwards. So every second of the game is scored on several weak signs together:
 
 1. The ball was seen at a goal, then lost from view.
-2. The players slowed down, then lined up evenly either side of halfway.
-3. The ball was at the middle a little later.
-4. There was a shout.
+2. There was a shout. Loudness is measured only in the range of a shouting voice, so a shout stands out from kicks and the ball hitting the boards.
+3. The players slowed down afterwards.
+
+Players cannot be counted on to take the ball back to the middle after a goal, so the line-up for a restart is not looked for. For a game where they did restart from the middle every time, set `goals.restart_from_centre` to `true` and it is used as well.
 
 The best-scoring moments, at least 20 seconds apart, are the ones you review.
 
@@ -90,6 +100,7 @@ Settings live in `soccer_video/default_config.yaml`. To change one for yourself,
 
 | Setting | Change it when |
 |---------|----------------|
+| `goals.restart_from_centre` | Set to `true` for a game where play restarted from the middle after every goal. |
 | `goals.candidates` | Raise it if goals are missing from the review; lower it for a shorter review. |
 | `goals.pre_s`, `goals.post_s` | How much to keep before and after the moment you press `G` |
 | `goals.before_s`, `goals.after_s` | How much of each possible goal the review shows |

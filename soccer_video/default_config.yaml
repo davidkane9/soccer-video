@@ -45,6 +45,8 @@ play:
 
 goals:
   candidates: 80      # how many possible goals are offered for review
+  restart_from_centre: false  # true for a game where play restarted from the middle after
+                              # every goal: the line-up for the restart is then looked for too
   apart_s: 20         # two candidates are never closer together than this
   goal_radius_m: 3.0  # ball within this distance of a goal counts as at the goal
   center_radius_m: 4.0

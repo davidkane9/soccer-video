@@ -142,7 +142,7 @@ class Seconds:
     off: np.ndarray       # how far the players' middle is from halfway between the goals, metres
     lopsided: np.ndarray  # share of players by which one side of halfway outnumbers the other
     midshare: np.ndarray  # share of players within MID_M of halfway
-    loud: np.ndarray      # loudness of the film's sound (log scale); zeros if it has none
+    loud: np.ndarray      # loudness of the voices in the film's sound (log scale); zeros if it has none
 
     def __len__(self) -> int:
         return len(self.players)
@@ -287,7 +287,7 @@ def signs(sec: Seconds, cfg: dict) -> dict[str, np.ndarray]:
         "middle_soon": _mean_over(sec.midshare, 6, 14),
         "middle_later": _mean_over(sec.midshare, 14, 26),
         "centred_soon": -_mean_over(sec.off, 6, 14),
-        # a shout, or the ball on the boards
+        # a shout
         "loud_now": loud_now,
         "loud_after": _mean_over(sec.loud, 0, 6),
         # the ball seen at a goal, then lost (in the net, or carried), then at the centre
@@ -306,6 +306,19 @@ WEIGHTS = {
 }
 
 
+# The signs that only mean something when play restarts from the middle after a goal.
+RESTART_SIGNS = ("even_soon", "middle_soon", "middle_later", "centred_soon", "ball_at_centre_later")
+
+
+def weights(cfg: dict) -> np.ndarray:
+    """How much each sign counts in this film. Players cannot be counted on to
+    take the ball back to the middle after a goal, so the signs of such a
+    restart are left out unless the settings say this game was played that way:
+    otherwise they only favour moments when players happened to be in the middle."""
+    restart = cfg["goals"].get("restart_from_centre", False)
+    return np.array([w if restart or name not in RESTART_SIGNS else 0.0 for name, w in WEIGHTS.items()])
+
+
 def standardized(sec: Seconds, cfg: dict) -> np.ndarray:
     """One column per sign, each put on a common scale within this film."""
     table = signs(sec, cfg)
@@ -316,7 +329,7 @@ def standardized(sec: Seconds, cfg: dict) -> np.ndarray:
 
 def moment_scores(sec: Seconds, cfg: dict) -> np.ndarray:
     """For each second, how much it looks like the moment of a goal."""
-    score = standardized(sec, cfg) @ np.array(list(WEIGHTS.values()))
+    score = standardized(sec, cfg) @ weights(cfg)
     return _mean_over(score, -2, 3)     # a goal's signs agree for a few seconds running
 
 

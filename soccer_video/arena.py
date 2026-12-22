@@ -108,7 +108,7 @@ def floor_mask(image: np.ndarray) -> np.ndarray:
     """The largest green region: the floor, with painted lines and goals closed over."""
     import cv2
     hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
-    green = ((hsv[..., 0] > 30) & (hsv[..., 0] < 90) & (hsv[..., 1] > 60)).astype(np.uint8)
+    green = ((hsv[..., 0] > 25) & (hsv[..., 0] < 90) & (hsv[..., 1] > 60)).astype(np.uint8)
     green = cv2.morphologyEx(green, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
     green = cv2.morphologyEx(green, cv2.MORPH_CLOSE, np.ones((21, 21), np.uint8))
     n, labels, stats, _ = cv2.connectedComponentsWithStats(green)

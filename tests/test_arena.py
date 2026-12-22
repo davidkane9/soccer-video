@@ -95,11 +95,11 @@ def test_highlights_never_overwrite_someone_elses_file(tmp_path):
     work = tmp_path / ".soccer-video" / "game"
     work.mkdir(parents=True)
     (tmp_path / "highlights.MP4").write_bytes(b"made by hand")
-    first = cli.output_path(film, work)
+    first = cli.output_path(film, work, tmp_path)
     assert first.name == "highlights-2.mp4"
     first.write_bytes(b"ours")
     (work / "output.json").write_text(json.dumps({"path": str(first)}))
-    assert cli.output_path(film, work) == first          # its own earlier output is replaced
+    assert cli.output_path(film, work, tmp_path) == first          # its own earlier output is replaced
     assert (tmp_path / "highlights.MP4").read_bytes() == b"made by hand"
 
 
@@ -108,9 +108,9 @@ def test_a_new_film_of_the_same_name_is_noticed(tmp_path):
     film.write_bytes(b"first")
     work = tmp_path / "work"
     work.mkdir()
-    assert not cli.film_changed(film, work)
-    assert not cli.film_changed(film, work)
+    assert not cli.film_changed(cli.stamp(film, None), work)
+    assert not cli.film_changed(cli.stamp(film, None), work)
     (work / "court.yaml").write_text("from the first film")
     film.write_bytes(b"a second, longer film")
-    assert cli.film_changed(film, work)
+    assert cli.film_changed(cli.stamp(film, None), work)
     assert not (work / "court.yaml").exists()

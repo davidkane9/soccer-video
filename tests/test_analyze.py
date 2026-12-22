@@ -102,3 +102,11 @@ def test_outputs_are_written(tmp_path, cfg):
 
 def test_goal_ranges_merge_and_clip():
     assert cut.goal_ranges([10, 100, 110], 30, 5, 112) == [(0, 15), (70, 112)]
+
+
+def test_restart_signs_are_ignored_when_play_did_not_restart_from_the_centre(cfg):
+    by_name = dict(zip(analyze.WEIGHTS, analyze.weights(cfg)))
+    assert all(by_name[name] == 0 for name in analyze.RESTART_SIGNS)
+    assert by_name["ball_at_goal"] == 1 and by_name["loud_now"] == 1
+    cfg["goals"]["restart_from_centre"] = True
+    assert (analyze.weights(cfg) == 1).all()
