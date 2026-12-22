@@ -26,4 +26,4 @@ soccer-video = "soccer_video.cli:main"
 include = ["soccer_video*"]
 
 [tool.setuptools.package-data]
-soccer_video = ["default_config.yaml", "reference.jpg"]
+soccer_video = ["default_config.yaml"]

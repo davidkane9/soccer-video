@@ -60,7 +60,7 @@ def write(path: Path, fps: int = 4, with_ball: bool = True, seed: int = 1,
     dt = 1.0 / fps
     with gzip.open(path, "wt", newline="") as fh:
         w = csv.writer(fh)
-        w.writerow(["t", "kind", "x", "y", "conf"])
+        w.writerow(["t", "kind", "u", "v", "conf"])   # the tests' court fills the picture
         for i in range(int(780 * fps)):
             t = i * dt
             n, speed, target, ball = phase(t)

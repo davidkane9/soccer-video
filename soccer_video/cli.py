@@ -1,7 +1,12 @@
 """soccer-video FILM: write a highlights video of every goal next to the film.
 
+The tool picks out the moments most likely to be goals and shows them to you
+in your browser; you press G or X for each, and the highlights are cut from
+the ones you keep.
+
 Working files go in a hidden .soccer-video folder beside the film, so a second
-run reuses the slow steps (finding the arena and detecting players and ball).
+run reuses the slow steps (finding the arena and detecting players and ball)
+and your answers.
 """
 
 from __future__ import annotations
@@ -38,6 +43,24 @@ def output_path(film: Path, work: Path) -> Path:
         n += 1
 
 
+def film_changed(film: Path, work: Path) -> bool:
+    """True if the working folder was made from a different film of the same name.
+    Its working files are then removed, so nothing from the old film is reused."""
+    record = work / "film.json"
+    stat = film.stat()
+    now = {"size": stat.st_size, "modified": int(stat.st_mtime)}
+    if record.exists():
+        changed = json.loads(record.read_text()) != now
+    else:
+        changed = (work / "detections.csv.gz").exists()   # made before films were recorded
+    if changed:
+        for path in work.iterdir():
+            if path.is_file() and path.name != "output.json":   # still says which highlights are ours
+                path.unlink()
+    record.write_text(json.dumps(now))
+    return changed
+
+
 def find_court(film: Path, work: Path, cfg: dict, redo: bool) -> None:
     from . import arena
 
@@ -59,19 +82,42 @@ def detect_players(film: Path, work: Path, cfg: dict, redo: bool) -> None:
         detect.run(str(film), target, cfg)
 
 
-def make_highlights(film: Path, work: Path, cfg: dict) -> Path | None:
-    stats = analyze.run(work, cfg)
-    print(f"Goals: {stats['goals']} found ({stats['candidates']} pauses in play considered)")
-    duration = video.probe(film)["duration"]
+def loudness(film: Path, work: Path):
+    """The film's loudness second by second, worked out once and kept."""
+    import numpy as np
+    path = work / "loudness.npy"
+    if not path.exists():
+        np.save(path, video.loudness(film))
+    return np.load(path)
+
+
+def find_candidates(film: Path, work: Path, cfg: dict) -> list[analyze.Candidate]:
+    return analyze.run(work, cfg, loudness(film, work))
+
+
+def make_highlights(film: Path, work: Path, cfg: dict, again: bool) -> Path | None:
+    from . import review
+
     g = cfg["goals"]
-    ranges = cut.goal_ranges(analyze.read_goal_times(work / "goals.csv"), g["pre_s"], g["post_s"], duration)
+    candidates = find_candidates(film, work, cfg)
+    answers = review.load_answers(work / "review.csv")
+    if again or review.unanswered(candidates, answers):
+        goals = review.run(film, candidates, work, g["before_s"], g["after_s"])
+    else:
+        goals = review.goal_times(answers)
+        print(f"Using your earlier review ({len(goals)} goals). Add --review to go through the clips again.")
+    with open(work / "goals.csv", "w", newline="") as fh:
+        fh.write("time,clock\n" + "".join(f"{t:.2f},{analyze.clock(t)}\n" for t in goals))
+
+    duration = video.probe(film)["duration"]
+    ranges = cut.goal_ranges(goals, g["pre_s"], g["post_s"], duration)
     if not ranges:
-        print("No goals found, so no highlights were written.")
+        print("No goals were marked, so no highlights were written.")
         return None
     out = output_path(film, work)
     cut.cut(film, ranges, out, cfg["cut"]["reencode"])
     (work / "output.json").write_text(json.dumps({"path": str(out)}))
-    print(f"Wrote {out} ({len(ranges)} clips)")
+    print(f"Wrote {out} ({len(goals)} goals)")
     return out
 
 
@@ -81,6 +127,13 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("film", help="the raw video file")
     parser.add_argument("--redo", action="store_true",
                         help="find the arena and detect players again instead of reusing earlier work")
+    parser.add_argument("--redo-arena", action="store_true",
+                        help="find the arena and goals again, keeping the players and ball already found (quick)")
+    parser.add_argument("--review", action="store_true",
+                        help="go through the clips again, even if every one has an answer")
+    parser.add_argument("--score", metavar="REEL",
+                        help="a highlights video cut by hand from this film: instead of a review, show "
+                             "which of its clips are among the moments the tool would offer")
     parser.add_argument("--config", default="config.yaml", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
 
@@ -90,9 +143,22 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(f"{film} not found")
     cfg = config.load(args.config)
     work = work_dir(film)
-    find_court(film, work, cfg, args.redo)
-    detect_players(film, work, cfg, args.redo)
-    make_highlights(film, work, cfg)
+    redo = args.redo
+    if film_changed(film, work):
+        print("This is not the film that was here last time: starting again.")
+        redo = True
+    find_court(film, work, cfg, redo or args.redo_arena)
+    detect_players(film, work, cfg, redo)
+    if args.score:
+        from . import score
+        reel = Path(args.score).expanduser().resolve()
+        if not reel.exists():
+            raise SystemExit(f"{reel} not found")
+        clips = score.reel_clips(film, reel, work)
+        g = cfg["goals"]
+        score.report(clips, find_candidates(film, work, cfg), g["before_s"], g["after_s"])
+    else:
+        make_highlights(film, work, cfg, args.review)
 
 
 if __name__ == "__main__":

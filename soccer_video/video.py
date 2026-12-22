@@ -81,3 +81,16 @@ def grab_frame(path: str | Path, at: float, target_width: int) -> np.ndarray:
     for _, frame in frames(path, 1, target_width, start=at, end=at + 2):
         return frame.copy()
     raise SystemExit(f"Could not read a frame at {at:.0f}s from {path}")
+
+
+def loudness(path: str | Path, rate: int = 4000) -> np.ndarray:
+    """Loudness of each second of the film's sound, on a log scale; empty if it has none."""
+    done = subprocess.run(
+        ["ffmpeg", "-v", "error", "-i", str(path), "-vn", "-ac", "1", "-ar", str(rate), "-f", "s16le", "-"],
+        capture_output=True,
+    )
+    sound = np.frombuffer(done.stdout, np.int16).astype(np.float32)
+    seconds = len(sound) // rate
+    if done.returncode != 0 or seconds == 0:
+        return np.zeros(0)
+    return np.log(np.sqrt((sound[:seconds * rate].reshape(seconds, rate) ** 2).mean(axis=1)) + 1.0)

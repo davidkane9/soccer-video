@@ -2,15 +2,17 @@
 # and change what you need; anything left out keeps the value here.
 
 arena:
-  # The walled indoor arena. Its size is fixed; the camera moves from game to
-  # game, so its view is found again for each film, starting from this one.
+  # The walled indoor arena. Its size is fixed; the camera is put somewhere
+  # different for every game, so its view is searched for in each film.
   length_m: 40.6      # end wall to end wall
   width_m: 23.1       # far wall to near wall
-  # The camera's view in reference.jpg (a frame 1920 pixels wide, from an
-  # earlier game). Each film is matched against that picture to see how the
-  # camera has turned, then fitted to the walls.
+  # Where the goals usually stand, in metres (along from the left end wall,
+  # across from the far wall). Used when a goal cannot be made out in the film.
+  goals_m: [[3.2, 11.2], [36.0, 11.5]]
+  # A typical view of the arena, from where the camera usually goes. The search
+  # for each film's view starts here and looks 45 degrees every way from it.
   view:
-    f: 900.0          # the camera's focal length in pixels: fixed, the rest is found
+    f: 900.0
     rvec: [-0.91564, 0.33164, 0.66452]
     t: [-14.7048, -19.6988, 37.8015]
 
@@ -42,13 +44,14 @@ play:
   min_play_s: 20      # bursts of activity shorter than this are not play
 
 goals:
-  min_lull_s: 4       # a goal is followed by a pause at least this long
-  max_lull_s: 120
-  goal_radius_m: 2.0  # ball within this distance of a goal counts as at the goal
-  center_radius_m: 3.5
-  threshold: 0.5      # candidates scoring at least this are treated as goals
-  pre_s: 30           # footage kept before each goal
-  post_s: 5           # footage kept after each goal
+  candidates: 80      # how many possible goals are offered for review
+  apart_s: 20         # two candidates are never closer together than this
+  goal_radius_m: 3.0  # ball within this distance of a goal counts as at the goal
+  center_radius_m: 4.0
+  before_s: 14        # each candidate is shown from this long before it...
+  after_s: 8          # ...to this long after
+  pre_s: 10           # footage kept before each goal you mark
+  post_s: 5           # footage kept after it
 
 cut:
   reencode: false     # false = fast, lossless, cuts land on keyframes (within a second or two)

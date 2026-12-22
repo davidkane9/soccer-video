@@ -1,14 +1,16 @@
 """Find the arena and the two goals in a film, with no help from the user.
 
-The arena is a walled rectangle of known size. The camera moves from game to
-game, so for each film we work out where it is: we look for the edge of the
-green floor and find the camera position, direction and focal length that put
-the four walls on that edge. The camera's lens is close enough to distortion-free
-that straight walls look straight, so a plain pinhole camera is used.
+The arena is a walled rectangle of known size. The camera is put somewhere
+different for every game, so for each film we work out where it is: we look
+for the edge of the green floor and search for the camera position, direction
+and focal length that put the walls on that edge. Players' heights settle
+how far away the camera is. A plain pinhole camera is used; a wide lens bends
+the walls a little, which costs some accuracy at the edges of the picture.
 
 The goals are white frames that stay put while players move, so they stand out
-in the median of frames taken a few seconds apart: one is looked for in each
-half of the arena.
+in the median of frames taken a few seconds apart. A far goal is small and
+often hidden by players, so when one cannot be seen it is taken to be where
+it usually stands.
 
 Arena coordinates: along runs 0..length from the left end wall to the right
 one, across runs 0..width from the far wall to the near one, and the third
@@ -66,6 +68,18 @@ class View:
         p = np.c_[np.asarray(pixels, float).reshape(-1, 2), np.ones(len(np.asarray(pixels).reshape(-1, 2)))]
         q = p @ np.linalg.inv(self.floor_homography()).T
         return q[:, :2] / q[:, 2:3]
+
+    def floor_in_picture(self, shape: tuple[int, int], length: float, width: float, margin: float) -> np.ndarray:
+        """Which pixels show the arena floor, `margin` metres in from the walls.
+        Right even when part of the arena is beside or behind the camera."""
+        h, w = shape
+        xs, ys = np.meshgrid(np.arange(w, dtype=float), np.arange(h, dtype=float))
+        q = np.stack([xs.ravel(), ys.ravel(), np.ones(h * w)], axis=1) @ np.linalg.inv(self.floor_homography()).T
+        with np.errstate(divide="ignore", invalid="ignore"):
+            along, across = q[:, 0] / q[:, 2], q[:, 1] / q[:, 2]
+            ahead = along * self.R[2, 0] + across * self.R[2, 1] + self.t[2] > 0
+            inside = ahead & (along > margin) & (along < length - margin) & (across > margin) & (across < width - margin)
+        return inside.reshape(h, w).astype(np.uint8)
 
     def params(self) -> np.ndarray:
         return np.r_[self.f, self.rvec, self.t]
@@ -167,29 +181,7 @@ def _assign(view: View, walls, edge: np.ndarray, shape, tol: float) -> np.ndarra
     return which
 
 
-# Holding a fit near a trusted start: pixels of wall misfit that one degree of
-# turn, or one metre of camera movement, away from the start is worth. The turn
-# from matching the reference picture is precise; the camera's position is not
-# known from it, so the walls are left free to move that.
-ANCHOR_PX_PER_DEG = 20.0
-ANCHOR_PX_PER_M = 5.0
-
-
-def _anchor(pose: np.ndarray, anchor: np.ndarray) -> np.ndarray:
-    import cv2
-    R, R0 = cv2.Rodrigues(pose[:3])[0], cv2.Rodrigues(anchor[:3])[0]
-    turn = np.degrees(cv2.Rodrigues(R @ R0.T)[0].ravel())
-    move = (-R.T @ pose[3:]) - (-R0.T @ anchor[3:])
-    return np.r_[turn * ANCHOR_PX_PER_DEG, move * ANCHOR_PX_PER_M]
-
-
-def _residuals(pose: np.ndarray, f: float, walls, edge: np.ndarray, which: np.ndarray, shape,
-               anchor: np.ndarray | None = None) -> np.ndarray:
-    res = _wall_residuals(pose, f, walls, edge, which, shape)
-    return res if anchor is None else np.r_[res, _anchor(pose, anchor)]
-
-
-def _wall_residuals(pose: np.ndarray, f: float, walls, edge: np.ndarray, which: np.ndarray, shape) -> np.ndarray:
+def _residuals(pose: np.ndarray, f: float, walls, edge: np.ndarray, which: np.ndarray, shape) -> np.ndarray:
     view = View.from_params(np.r_[f, pose], shape[0])
     lines = _wall_lines(view, walls, shape)
     res = np.zeros(len(edge))
@@ -280,16 +272,13 @@ def _match_lines(view: View, walls, segments: list[np.ndarray], shape, tol: floa
     return out
 
 
-def fit_view(edge: np.ndarray, shape: tuple[int, int], start: View, length: float, width: float,
-             search: bool = True) -> tuple[View, float, int]:
-    """Camera that puts the arena walls on the floor's edge, with its fit_quality.
+def fit_view(edge: np.ndarray, shape: tuple[int, int], start: View, length: float, width: float) -> tuple[View, float, int]:
+    """Camera near `start`, with its focal length, that puts the arena walls on
+    the floor's edge; with its fit_quality.
 
-    The focal length is the camera's own (it does not change when the camera is
-    moved), so only the camera's position and direction are searched for. The
-    straight stretches of the floor's edge are matched to walls from a range of
-    starting directions around `start`, and the fit that explains the most of them
-    is kept. With search off, only `start` itself is tried: use that when the
-    start is already known to be close."""
+    The straight stretches of the floor's edge are matched to walls from a range
+    of starting directions around `start`, and the fit that explains the most of
+    them is kept."""
     import cv2
     from scipy.optimize import least_squares
     walls = _walls(length, width)
@@ -297,23 +286,20 @@ def fit_view(edge: np.ndarray, shape: tuple[int, int], start: View, length: floa
     if len(segments) < 2:
         raise SystemExit("Could not find the arena walls in the film: the floor has no straight edges.")
     best = None
-    yaws = np.radians([0, -4, 4, -8, 8, -12, 12]) if search else [0.0]
-    pitches = np.radians([0, -4, 4, -8, 8]) if search else [0.0]
+    yaws = np.radians([0, -4, 4, -8, 8, -12, 12])
+    pitches = np.radians([0, -4, 4, -8, 8])
     for dyaw in yaws:
         for dpitch in pitches:
             turn = cv2.Rodrigues(np.array([dpitch, 0.0, 0.0]))[0] @ cv2.Rodrigues(np.array([0.0, dyaw, 0.0]))[0]
             pose = np.r_[cv2.Rodrigues(turn @ start.R)[0].ravel(), turn @ start.t]
-            # From a start known to be close, look only nearby: further out, the
-            # painted line beside a wall can be taken for the wall.
-            for tol in ((80, 30, 10, 4) if search else (15, 6, 3)):
+            for tol in (80, 30, 10, 4):
                 view = View.from_params(np.r_[start.f, pose], shape[0])
                 match = _match_lines(view, walls, segments, shape, tol)
                 if len({m for m in match if m >= 0}) < 2:
                     break
                 pts = np.concatenate([seg for seg, m in zip(segments, match) if m >= 0])
                 which = np.concatenate([np.full(len(seg), m) for seg, m in zip(segments, match) if m >= 0])
-                anchor = None if search else start.params()[1:]
-                pose = least_squares(_residuals, pose, args=(start.f, walls, pts, which, shape, anchor),
+                pose = least_squares(_residuals, pose, args=(start.f, walls, pts, which, shape),
                                      loss="soft_l1", f_scale=2.0, x_scale="jac").x
             view = View.from_params(np.r_[start.f, pose], shape[0])
             match = _match_lines(view, walls, segments, shape, 4.0)
@@ -329,43 +315,98 @@ def fit_view(edge: np.ndarray, shape: tuple[int, int], start: View, length: floa
     return best[1], share, n_walls
 
 
-# ---------------------------------------------------------------- matching the reference picture
+# ---------------------------------------------------------------- searching for the camera
 
-def reference_image() -> np.ndarray:
+# The camera is put somewhere different for every game and its lens setting
+# can change too, so nothing is assumed about the view: these directions,
+# turned from the usual view, and these focal lengths (pixels) are all tried.
+SEARCH_TURNS_DEG = (-45, -30, -15, 0, 15, 30, 45)
+SEARCH_FOCALS = range(500, 1500, 100)
+PERSON_M = 1.75                       # a standing player, head to foot
+
+
+def height_ratios(view: View, people: np.ndarray) -> np.ndarray:
+    """For each player, how tall they look compared with how tall this view says
+    a standing player should look where they stand: 1 when the view has the
+    scale right. people: rows of (x, top, bottom) in pixels."""
+    feet = view.to_floor(people[:, [0, 2]])
+    expected = np.linalg.norm(view.project(np.c_[feet, np.full(len(feet), -PERSON_M)])
+                              - view.project(np.c_[feet, np.zeros(len(feet))]), axis=1)
+    return (people[:, 2] - people[:, 1]) / np.maximum(expected, 1e-6)
+
+
+def height_ratio(view: View, people: np.ndarray) -> float:
+    return float(np.median(height_ratios(view, people)))
+
+
+def _height_misfit(view: View, people: np.ndarray, length: float, width: float) -> float:
+    """How far, on average, the players on the floor are from the right size."""
+    feet = view.to_floor(people[:, [0, 2]])
+    on = (feet[:, 0] > 0) & (feet[:, 0] < length) & (feet[:, 1] > 0) & (feet[:, 1] < width)
+    if on.sum() < 20:
+        return np.inf
+    return float(np.mean(np.abs(np.log(np.clip(height_ratios(view, people[on]), 0.05, 20)))))
+
+
+def search_view(edge: np.ndarray, shape: tuple[int, int], usual: View, length: float, width: float,
+                people: np.ndarray | None = None) -> tuple[View, float, int]:
+    """The camera that puts the arena walls on the floor's edge, looking in every
+    direction the camera could plausibly point; with its fit_quality.
+
+    The walls alone cannot tell a long lens far away from a wide one close up:
+    both put the walls in the same place. Players are of a known height, so of
+    the views that fit the walls about equally well, those that make the
+    players the right size are preferred."""
     import cv2
-    from importlib import resources
-    data = resources.files("soccer_video").joinpath("reference.jpg").read_bytes()
-    return cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
+    found = []
+    for f in SEARCH_FOCALS:
+        for yaw in SEARCH_TURNS_DEG:
+            for pitch in SEARCH_TURNS_DEG:
+                turn = cv2.Rodrigues(np.radians([pitch, 0.0, 0.0]))[0] @ cv2.Rodrigues(np.radians([0.0, yaw, 0.0]))[0]
+                start = View(float(f), cv2.Rodrigues(turn @ usual.R)[0].ravel(), turn @ usual.t, shape[0])
+                try:
+                    view, share, n_walls = fit_view(edge, shape, start, length, width)
+                except SystemExit:
+                    continue
+                found.append((n_walls, share, view))
+    if not found:
+        raise SystemExit("Could not find the arena walls in the film.")
+    most_walls = max(n for n, _, _ in found)
+    best_share = max(share for n, share, _ in found if n == most_walls)
+    good = [(share, view) for n, share, view in found if n == most_walls and share >= best_share - 0.05]
+    # Players' heights narrow the choice but several lenses can suit them about
+    # equally; among those, and when no players were seen, the view from nearest
+    # to where the camera usually goes is taken.
+    if people is not None and len(people) >= 20:
+        misfit = [_height_misfit(view, people, length, width) for _, view in good]
+        if np.isfinite(min(misfit)):
+            good = [item for item, m in zip(good, misfit) if m <= min(misfit) + 0.01]
+    home = -usual.R.T @ usual.t
+    share, view = min(good, key=lambda item: np.linalg.norm(-item[1].R.T @ item[1].t - home))
+    return view, share, most_walls
 
 
-def turn_from_reference(image: np.ndarray, reference: np.ndarray, f: float) -> np.ndarray | None:
-    """How the camera has turned since the reference picture, as a rotation, from
-    the arena's fixed features (roof, banners, posts, walls); None if too few match."""
-    import cv2
-    h, w = image.shape[:2]
-    K = np.array([[f, 0, w / 2], [0, f, h / 2], [0, 0, 1]])
-    sift = cv2.SIFT_create(4000)
-    k0, d0 = sift.detectAndCompute(cv2.cvtColor(reference, cv2.COLOR_BGR2GRAY), None)
-    k1, d1 = sift.detectAndCompute(cv2.cvtColor(image, cv2.COLOR_BGR2GRAY), None)
-    if d0 is None or d1 is None or len(k1) < 2:
-        return None
-    good = [a for a, b in cv2.BFMatcher().knnMatch(d0, d1, k=2) if a.distance < 0.75 * b.distance]
-    if len(good) < 40:
-        return None
-    p0 = np.float32([k0[m.queryIdx].pt for m in good])
-    p1 = np.float32([k1[m.trainIdx].pt for m in good])
-    H, inliers = cv2.findHomography(p0, p1, cv2.RANSAC, 3.0)
-    if H is None or inliers.sum() < 40:
-        return None
-    R = np.linalg.inv(K) @ H @ K
-    u, _, vt = np.linalg.svd(R / np.cbrt(np.linalg.det(R)))
-    return u @ vt
+def standing_people(frames: list[np.ndarray], model_file: str, device: str | None) -> np.ndarray:
+    """Players standing fully in view in the sampled frames, as (x, top, bottom) pixels."""
+    from ultralytics import YOLO
+    model = YOLO(model_file)
+    out = []
+    for frame in frames:
+        h, w = frame.shape[:2]
+        boxes = model.predict(frame, imgsz=w, conf=0.4, classes=[0], device=device, verbose=False)[0].boxes
+        for x0, y0, x1, y1 in boxes.xyxy.cpu().numpy():
+            upright = (y1 - y0) > 1.8 * (x1 - x0)
+            whole = x0 > 4 and y0 > 4 and x1 < w - 5 and y1 < h - 5
+            if upright and whole:
+                out.append(((x0 + x1) / 2, y0, y1))
+    return np.array(out, float).reshape(-1, 3)
 
 
 # ---------------------------------------------------------------- the goals
 
-def find_goals(median: np.ndarray, view: View, length: float, width: float) -> list[np.ndarray]:
-    """Floor position (along, across) of the goal in each half of the arena.
+def find_goals(median: np.ndarray, view: View, length: float, width: float) -> list[np.ndarray | None]:
+    """Floor position (along, across) of the goal in each half of the arena, or
+    None for a half where none can be seen.
 
     A goal is a cluster of white that stays put. Painted lines are long and thin;
     cones, balls and bags are small or not white. The goal's position is where its
@@ -374,11 +415,7 @@ def find_goals(median: np.ndarray, view: View, length: float, width: float) -> l
     import cv2
     h, w = median.shape[:2]
     hsv = cv2.cvtColor(median, cv2.COLOR_BGR2HSV)
-    inside = np.zeros((h, w), np.uint8)
-    corners = view.project(np.array([[0.3, 0.3, 0], [length - 0.3, 0.3, 0], [length - 0.3, width - 0.3, 0],
-                                     [0.3, width - 0.3, 0]], float))
-    # The arena may reach behind the camera; clip it to the floor seen in the picture.
-    cv2.fillPoly(inside, [np.clip(corners, -4 * w, 4 * w).astype(np.int32)], 1)
+    inside = view.floor_in_picture((h, w), length, width, 0.3)
     white = ((hsv[..., 1] < 70) & (hsv[..., 2] > 150)).astype(np.uint8) & inside
     n, labels, stats, _ = cv2.connectedComponentsWithStats(cv2.dilate(white, np.ones((5, 5), np.uint8)))
     found: list[tuple[float, np.ndarray, bool]] = []   # (white pixels, base on the floor, stands up)
@@ -439,9 +476,28 @@ def find_goals(median: np.ndarray, view: View, length: float, width: float) -> l
             middle = np.sum([m * q for m, q in group], axis=0) / weight
             if half not in best or weight > best[half][0]:
                 best[half] = (weight, middle)
-    if len(best) < 2:
-        raise SystemExit("Could not find a goal in each half of the arena.")
-    return [best[0][1], best[1][1]]
+    return [best[half][1] if half in best else None for half in (0, 1)]
+
+
+GOAL_SEARCH_M = 6.0     # a goal seen this far from its usual spot is something else
+
+
+def place_goals(median: np.ndarray, view: View, length: float, width: float, usual) -> tuple[list[np.ndarray], list[bool]]:
+    """Each goal's floor position, and whether it was seen (True) or assumed to
+    be at its usual spot (False). Either way it must be in the picture."""
+    h, w = median.shape[:2]
+    seen = find_goals(median, view, length, width)
+    goals, was_seen = [], []
+    for spot, normal in zip(seen, np.asarray(usual, float)):
+        ok = spot is not None and np.linalg.norm(spot - normal) <= GOAL_SEARCH_M
+        goal = spot if ok else normal
+        point = np.array([[goal[0], goal[1], 0.0]])
+        x, y = view.project(point)[0]
+        if view.camera_coords(point)[0, 2] <= 0 or not (0 <= x < w and 0 <= y < h):
+            raise SystemExit("One of the goals is out of the picture. The camera must see both goals.")
+        goals.append(goal)
+        was_seen.append(bool(ok))
+    return goals, was_seen
 
 
 # ---------------------------------------------------------------- putting it together
@@ -453,40 +509,32 @@ def default_view(cfg: dict, height: int) -> View:
 
 def locate(film: str | Path, cfg: dict, check_image: Path | None = None) -> dict:
     """Work out the court settings for one film: corners, size and goals."""
+    from . import detect
     info = video.probe(film)
-    length, width = cfg["arena"]["length_m"], cfg["arena"]["width_m"]
+    acfg = cfg["arena"]
+    length, width = acfg["length_m"], acfg["width_m"]
     start = min(max(60.0, info["duration"] * 0.25), max(0.0, info["duration"] - 200))
     frames = sample_frames(film, start, 180, 15)
     median = np.median(np.stack(frames), axis=0).astype(np.uint8)
     shape = median.shape[:2]
 
     edge = floor_edge(floor_mask(median))
-    start = default_view(cfg, shape[0])
-    turn = turn_from_reference(median, reference_image(), start.f) if shape == (1080, ANALYSIS_WIDTH) else None
-    # Matching the reference picture tells how the camera turned, very precisely.
-    # If that view also puts the walls on the floor's edge, it is used as it is;
-    # otherwise (the camera was moved further, say) the walls are fitted, first
-    # near that view and then, if need be, from a wider search.
-    view = None
-    if turn is not None:
-        import cv2
-        view = View(start.f, cv2.Rodrigues(turn @ start.R)[0].ravel(), turn @ start.t, shape[0])
-        share, n_walls = fit_quality(view, _walls(length, width), edge, shape)
-        if share < 0.5 or n_walls < 3:
-            view, share, n_walls = fit_view(edge, shape, view, length, width, search=False)
-    if view is None or share < 0.5 or n_walls < 3:
-        view, share, n_walls = fit_view(edge, shape, view or start, length, width)
+    people = standing_people(frames, detect.model_path(cfg["detect"]["model"]), detect.device(cfg["detect"]["device"]))
+    view, share, n_walls = search_view(edge, shape, default_view(cfg, shape[0]), length, width, people)
     if share < 0.5 or n_walls < 3:
         raise SystemExit(f"Could not match the arena walls to the picture ({n_walls} walls found, "
                          f"{share:.0%} of the floor's edge on them). Is the camera pointing at the arena?")
-    goals = find_goals(median, view, length, width)
+    goals, seen = place_goals(median, view, length, width, acfg["goals_m"])
+    for name, was_seen in zip(("left", "right"), seen):
+        if not was_seen:
+            print(f"  the goal at the {name} end could not be made out: taken to be at its usual spot")
 
     # The rest of the tool describes the court by where its four corners appear in
     # the picture, as fractions of the frame: left end first, then round.
+    size = np.array([ANALYSIS_WIDTH, shape[0]])
     corners = view.project(np.array([[0, 0, 0], [0, width, 0], [length, width, 0], [length, 0, 0]], float))
-    frac = corners / np.array([ANALYSIS_WIDTH, shape[0]])
     court = {
-        "corners": [[round(float(x), 5), round(float(y), 5)] for x, y in frac],
+        "corners": [[round(float(x), 5), round(float(y), 5)] for x, y in corners / size],
         "length_m": length,
         "width_m": width,
         "goals": [[round(float(g[0] / length), 4), round(float(g[1] / width), 4)] for g in goals],

@@ -10,13 +10,14 @@ from . import simulate
 def cfg():
     c = config.defaults()
     c["court"]["corners"] = [[0, 0], [0, 1], [1, 1], [1, 0]]
+    c["goals"]["candidates"] = 6      # the made-up film is 13 minutes long
     return c
 
 
 def summary(tmp_path, cfg, **kw):
     path = tmp_path / "detections.csv.gz"
     simulate.write(path, **kw)
-    return analyze.summarize(*analyze.load_detections(path), cfg)
+    return analyze.summarize(*analyze.load_detections(path, cfg["court"]), cfg)
 
 
 def test_runs():
@@ -47,44 +48,56 @@ def test_play_excludes_breaks_and_empty_court(tmp_path, cfg):
     assert mask[200:215].all()        # the short pause after a goal stays in the game
 
 
+def near(candidates, t, within=8):
+    return [c for c in candidates if abs(c.time - t) <= within]
+
+
 @pytest.mark.parametrize("seed", range(1, 11))
-def test_goals_found_and_save_rejected(tmp_path, cfg, seed):
+def test_goals_are_among_the_candidates(tmp_path, cfg, seed):
     sec = summary(tmp_path, cfg, seed=seed)
     candidates = analyze.goal_candidates(sec, cfg)
-    goals = [c for c in candidates if c.score >= cfg["goals"]["threshold"]]
-    assert len(goals) == 2
-    for found, true in zip(goals, simulate.GOALS):
-        assert abs(found.time - true) <= 5
-    assert [g.end for g in goals] == [0, 1]
-    save = [c for c in candidates if abs(c.time - 320) <= 6]
-    assert save and save[0].score < cfg["goals"]["threshold"]
+    assert len(candidates) <= cfg["goals"]["candidates"]
+    assert [c.time for c in candidates] == sorted(c.time for c in candidates)
+    gaps = np.diff([c.time for c in candidates])
+    assert (gaps >= cfg["goals"]["apart_s"]).all()
+    assert all(near(candidates, t) for t in simulate.GOALS)
+
+
+def test_candidates_come_only_from_play(tmp_path, cfg):
+    sec = summary(tmp_path, cfg)
+    for c in analyze.goal_candidates(sec, cfg):
+        assert 60 <= c.time < 420 or 520 <= c.time < 720
 
 
 def test_static_objects_are_not_taken_for_the_ball(tmp_path, cfg):
     # A cone beside goal 0 and one on the centre spot, both detected more
-    # confidently than the ball: if taken for it, every pause would look like a goal.
+    # confidently than the ball: if taken for it, the ball would seem never to move.
     sec = summary(tmp_path, cfg, cones=[(0.03, 0.55), (0.5, 0.5)])
-    candidates = analyze.goal_candidates(sec, cfg)
-    goals = [c for c in candidates if c.score >= cfg["goals"]["threshold"]]
-    assert [round(g.time / 10) for g in goals] == [round(t / 10) for t in simulate.GOALS]
     assert not np.isfinite(sec.ball[10:50, 0]).any()   # empty court: only the cones are there
+    candidates = analyze.goal_candidates(sec, cfg)
+    assert all(near(candidates, t) for t in simulate.GOALS)
 
 
 def test_runs_without_any_ball_detections(tmp_path, cfg):
     sec = summary(tmp_path, cfg, with_ball=False)
     candidates = analyze.goal_candidates(sec, cfg)
-    assert all(c.ball_at_goal is None for c in candidates)
-    # With players only, both goal pauses must at least be candidates.
-    for true in simulate.GOALS:
-        assert any(abs(c.time - true) <= 6 for c in candidates)
+    assert all(near(candidates, t) for t in simulate.GOALS)
 
 
-def test_outputs_round_trip(tmp_path, cfg):
+def test_loudness_is_lined_up_with_the_film(tmp_path, cfg):
+    path = tmp_path / "detections.csv.gz"
+    simulate.write(path)
+    loud = np.zeros(900)
+    loud[200] = 5.0
+    sec = analyze.summarize(*analyze.load_detections(path, cfg["court"]), cfg, loud)
+    assert len(sec.loud) == len(sec) and sec.loud.argmax() == 200 - int(sec.t0)
+
+
+def test_outputs_are_written(tmp_path, cfg):
     sec = summary(tmp_path, cfg)
-    stats = analyze.write_outputs(tmp_path, sec, cfg)
-    assert stats["goals"] == 2
-    assert len(analyze.read_goal_times(tmp_path / "goals.csv")) == 2
-    assert not (tmp_path / "segments.csv").exists()
+    candidates = analyze.write_outputs(tmp_path, sec, cfg)
+    lines = (tmp_path / "candidates.csv").read_text().splitlines()
+    assert len(lines) == len(candidates) + 1 and (tmp_path / "seconds.csv").exists()
 
 
 def test_goal_ranges_merge_and_clip():
