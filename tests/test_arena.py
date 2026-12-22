@@ -22,7 +22,7 @@ SECOND_GOALS_PX = [(568, 582), (1840, 1022)]
 @pytest.fixture(scope="module")
 def first():
     image = cv2.imread(str(HERE / "first_film.jpg"))
-    return image, arena.default_view(config.defaults(), image.shape[0])
+    return image, arena.default_view(config.defaults()["venues"]["arena"], image.shape[0])
 
 
 @pytest.fixture(scope="module")
@@ -30,7 +30,7 @@ def second():
     image = cv2.imread(str(HERE / "second_film.jpg"))
     people = np.loadtxt(HERE / "second_film_people.csv", delimiter=",")
     edge = arena.floor_edge(arena.floor_mask(image))
-    usual = arena.default_view(config.defaults(), image.shape[0])
+    usual = arena.default_view(config.defaults()["venues"]["arena"], image.shape[0])
     view, share, n_walls = arena.search_view(edge, image.shape[:2], usual, LENGTH, WIDTH, people)
     return image, people, view, share, n_walls
 
@@ -72,7 +72,7 @@ def test_second_film_walls_and_scale(second):
 
 def test_second_film_goals_are_near_their_usual_spots(second):
     image, _, view, _, _ = second
-    usual = config.defaults()["arena"]["goals_m"]
+    usual = config.defaults()["venues"]["arena"]["goals_m"]
     goals, _ = arena.place_goals(image, view, LENGTH, WIDTH, usual)
     for goal, by_eye in zip(goals, SECOND_GOALS_PX):
         assert np.linalg.norm(goal - view.to_floor(np.array([by_eye]))[0]) < 2.5
@@ -114,3 +114,33 @@ def test_a_new_film_of_the_same_name_is_noticed(tmp_path):
     film.write_bytes(b"a second, longer film")
     assert cli.film_changed(cli.stamp(film, None), work)
     assert not (work / "court.yaml").exists()
+
+
+# ---------------------------------------------------------------- the Cooper gym
+
+def test_each_film_is_matched_to_its_venue():
+    venues = config.defaults()["venues"]
+    for picture, venue in (("first_film.jpg", "arena"), ("second_film.jpg", "arena"), ("cooper_film.jpg", "cooper")):
+        name, floor = arena.which_venue(cv2.imread(str(HERE / picture)), venues)
+        assert name == venue
+    with pytest.raises(SystemExit):
+        arena.which_venue(np.full((1080, 1920, 3), 128, np.uint8), venues)     # a grey picture is no venue
+
+
+def test_wooden_gym_floor_is_found_at_the_right_scale():
+    venue = config.defaults()["venues"]["cooper"]
+    length, width = venue["length_m"], venue["width_m"]
+    image = cv2.imread(str(HERE / "cooper_film.jpg"))
+    people = np.loadtxt(HERE / "cooper_film_people.csv", delimiter=",")
+    _, floor = arena.which_venue(image, config.defaults()["venues"])
+    view, share, sides = arena.search_view(arena.floor_edge(floor), image.shape[:2],
+                                           arena.default_view(venue, image.shape[0]), length, width, people)
+    assert sides == 3 and share > 0.85           # the end under the camera is out of the picture
+    assert 0.9 < arena.height_ratio(view, people) < 1.1
+    # the basketball lane nearest the camera is 12 feet wide; its corners were placed by eye
+    lane = view.to_floor(np.array([[676, 702], [1170, 702]], float))
+    assert np.linalg.norm(lane[1] - lane[0]) == pytest.approx(3.66, abs=0.3)
+    # the goal under the camera is out of the picture, which is allowed here
+    goals, seen = arena.place_goals(image, view, length, width, venue["goals_m"],
+                                    look=venue["white_goals"], must_show=venue["goals_in_view"])
+    assert seen == [False, False] and np.allclose(goals, venue["goals_m"])

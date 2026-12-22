@@ -1,20 +1,41 @@
 # Default settings. Copy this file to config.yaml in the folder you run from
 # and change what you need; anything left out keeps the value here.
 
-arena:
-  # The walled indoor arena. Its size is fixed; the camera is put somewhere
-  # different for every game, so its view is searched for in each film.
-  length_m: 40.6      # end wall to end wall
-  width_m: 23.1       # far wall to near wall
-  # Where the goals usually stand, in metres (along from the left end wall,
-  # across from the far wall). Used when a goal cannot be made out in the film.
-  goals_m: [[3.2, 11.2], [36.0, 11.5]]
-  # A typical view of the arena, from where the camera usually goes. The search
-  # for each film's view starts here and looks 45 degrees every way from it.
-  view:
-    f: 900.0
-    rvec: [-0.91564, 0.33164, 0.66452]
-    t: [-14.7048, -19.6988, 37.8015]
+venues:
+  # The places games are played. A film is matched to one of them by the colour
+  # of its floor. For each: the floor's colour (hue 0-179, saturation and
+  # brightness 0-255, as OpenCV measures them), the floor's size, where the
+  # goals usually stand in metres (along from the left end, across from the far
+  # side), and a typical view from where the camera usually goes. The camera is
+  # put somewhere different for every game, so the search for each film's view
+  # starts from the typical one and looks 45 degrees every way from it.
+  arena:
+    # A walled indoor arena with green turf. The floor runs wall to wall.
+    floor: {hue: [26, 89], min_saturation: 61, min_brightness: 0}
+    length_m: 40.6      # end wall to end wall
+    width_m: 23.1       # far wall to near wall
+    goals_m: [[3.2, 11.2], [36.0, 11.5]]
+    white_goals: true   # the goals are white frames, so they are looked for in the film;
+                        # where one cannot be made out, its usual spot is used
+    goals_in_view: true # the camera must see both goals
+    view:
+      f: 900.0
+      rvec: [-0.91564, 0.33164, 0.66452]
+      t: [-14.7048, -19.6988, 37.8015]
+  cooper:
+    # A gym with a wooden basketball floor edged by a blue strip. The camera
+    # looks down the length of the floor from above one end, so the goal at
+    # that end is out of the picture: both goals are taken to be at their usual spots.
+    floor: {hue: [8, 25], min_saturation: 61, min_brightness: 165}
+    length_m: 23.5      # the wooden floor, blue strip to blue strip
+    width_m: 15.24      # 50 feet: the basketball court's side lines are the edges of the wood
+    goals_m: [[-0.7, 7.62], [24.2, 7.62]]   # each stands on the blue strip just past the end of the wood
+    white_goals: false
+    goals_in_view: false
+    view:
+      f: 1000.0
+      rvec: [-0.65444, -0.65444, -1.46989]
+      t: [-7.6200, 5.4256, 2.1939]
 
 court:
   # Found for each film from the arena above and saved in its working folder:
@@ -29,7 +50,7 @@ court:
 detect:
   fps: 4              # frames per second that are analysed
   width: 1280         # frames are scaled to this width before detection
-  model: yolo11n.pt   # kept in ~/.cache/soccer-video, downloaded there on first use
+  model: yolo11s.pt   # kept in ~/.cache/soccer-video, downloaded there on first use
   device: null        # null picks Apple GPU (mps) when available, else cpu
   player_conf: 0.30
   ball_conf: 0.12

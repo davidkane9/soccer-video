@@ -1,9 +1,11 @@
-"""Find the arena and the two goals in a film, with no help from the user.
+"""Find the floor and the two goals in a film, with no help from the user.
 
-The arena is a walled rectangle of known size. The camera is put somewhere
-different for every game, so for each film we work out where it is: we look
-for the edge of the green floor and search for the camera position, direction
-and focal length that put the walls on that edge. Players' heights settle
+Games are played at a few known venues, each with a rectangular floor of known
+size and colour (see venues in the settings). The film is matched to a venue
+by the colour of its floor. The camera is put somewhere different for every
+game, so for each film we work out where it is: we look for the edge of the
+floor and search for the camera position, direction and focal length that put
+the floor's sides (walls, or the strip round a gym floor) on that edge. Players' heights settle
 how far away the camera is. A plain pinhole camera is used; a wide lens bends
 the walls a little, which costs some accuracy at the edges of the picture.
 
@@ -104,17 +106,36 @@ def sample_frames(film: str | Path, start: float, span: float, count: int) -> li
     return out
 
 
-def floor_mask(image: np.ndarray) -> np.ndarray:
-    """The largest green region: the floor, with painted lines and goals closed over."""
+TURF = {"hue": [26, 89], "min_saturation": 61, "min_brightness": 0}
+
+
+def floor_mask(image: np.ndarray, floor: dict = TURF) -> np.ndarray:
+    """The largest region of the floor's colour: the floor, with painted lines
+    and goals closed over. All zeros if nothing in the picture has that colour."""
     import cv2
     hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
-    green = ((hsv[..., 0] > 25) & (hsv[..., 0] < 90) & (hsv[..., 1] > 60)).astype(np.uint8)
-    green = cv2.morphologyEx(green, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
-    green = cv2.morphologyEx(green, cv2.MORPH_CLOSE, np.ones((21, 21), np.uint8))
-    n, labels, stats, _ = cv2.connectedComponentsWithStats(green)
+    lo, hi = floor["hue"]
+    same = ((hsv[..., 0] >= lo) & (hsv[..., 0] <= hi) & (hsv[..., 1] >= floor["min_saturation"])
+            & (hsv[..., 2] >= floor["min_brightness"])).astype(np.uint8)
+    same = cv2.morphologyEx(same, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
+    same = cv2.morphologyEx(same, cv2.MORPH_CLOSE, np.ones((21, 21), np.uint8))
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(same)
     if n < 2:
-        raise SystemExit("No green floor found in the film.")
+        return np.zeros(image.shape[:2], np.uint8)
     return (labels == 1 + np.argmax(stats[1:, cv2.CC_STAT_AREA])).astype(np.uint8)
+
+
+MIN_FLOOR_SHARE = 0.15       # a venue's floor fills at least this much of the picture
+
+
+def which_venue(image: np.ndarray, venues: dict) -> tuple[str, np.ndarray]:
+    """The venue whose floor colour covers the most of the picture, and that floor."""
+    masks = {name: floor_mask(image, venue["floor"]) for name, venue in venues.items()}
+    name = max(masks, key=lambda k: masks[k].mean())
+    if masks[name].mean() < MIN_FLOOR_SHARE:
+        raise SystemExit(f"No floor of a known venue ({', '.join(venues)}) found in the film. "
+                         "Is the camera pointing at the game?")
+    return name, masks[name]
 
 
 def floor_edge(mask: np.ndarray, step: int = 3) -> np.ndarray:
@@ -482,18 +503,21 @@ def find_goals(median: np.ndarray, view: View, length: float, width: float) -> l
 GOAL_SEARCH_M = 6.0     # a goal seen this far from its usual spot is something else
 
 
-def place_goals(median: np.ndarray, view: View, length: float, width: float, usual) -> tuple[list[np.ndarray], list[bool]]:
+def place_goals(median: np.ndarray, view: View, length: float, width: float, usual,
+                look: bool = True, must_show: bool = True) -> tuple[list[np.ndarray], list[bool]]:
     """Each goal's floor position, and whether it was seen (True) or assumed to
-    be at its usual spot (False). Either way it must be in the picture."""
+    be at its usual spot (False). look: whether the goals are white frames that
+    can be looked for. must_show: whether each must be in the picture, wherever
+    it is taken to be."""
     h, w = median.shape[:2]
-    seen = find_goals(median, view, length, width)
+    seen = find_goals(median, view, length, width) if look else [None, None]
     goals, was_seen = [], []
     for spot, normal in zip(seen, np.asarray(usual, float)):
         ok = spot is not None and np.linalg.norm(spot - normal) <= GOAL_SEARCH_M
         goal = spot if ok else normal
         point = np.array([[goal[0], goal[1], 0.0]])
         x, y = view.project(point)[0]
-        if view.camera_coords(point)[0, 2] <= 0 or not (0 <= x < w and 0 <= y < h):
+        if must_show and (view.camera_coords(point)[0, 2] <= 0 or not (0 <= x < w and 0 <= y < h)):
             raise SystemExit("One of the goals is out of the picture. The camera must see both goals.")
         goals.append(goal)
         was_seen.append(bool(ok))
@@ -502,8 +526,8 @@ def place_goals(median: np.ndarray, view: View, length: float, width: float, usu
 
 # ---------------------------------------------------------------- putting it together
 
-def default_view(cfg: dict, height: int) -> View:
-    v = cfg["arena"]["view"]
+def default_view(venue: dict, height: int) -> View:
+    v = venue["view"]
     return View(float(v["f"]), np.array(v["rvec"], float), np.array(v["t"], float), height)
 
 
@@ -511,29 +535,33 @@ def locate(film: str | Path, cfg: dict, check_image: Path | None = None) -> dict
     """Work out the court settings for one film: corners, size and goals."""
     from . import detect
     info = video.probe(film)
-    acfg = cfg["arena"]
-    length, width = acfg["length_m"], acfg["width_m"]
     start = min(max(60.0, info["duration"] * 0.25), max(0.0, info["duration"] - 200))
     frames = sample_frames(film, start, 180, 15)
     median = np.median(np.stack(frames), axis=0).astype(np.uint8)
     shape = median.shape[:2]
 
-    edge = floor_edge(floor_mask(median))
+    name, floor = which_venue(median, cfg["venues"])
+    acfg = cfg["venues"][name]
+    length, width = acfg["length_m"], acfg["width_m"]
+    print(f"  the venue is: {name}")
+    edge = floor_edge(floor)
     people = standing_people(frames, detect.model_path(cfg["detect"]["model"]), detect.device(cfg["detect"]["device"]))
-    view, share, n_walls = search_view(edge, shape, default_view(cfg, shape[0]), length, width, people)
+    view, share, n_walls = search_view(edge, shape, default_view(acfg, shape[0]), length, width, people)
     if share < 0.5 or n_walls < 3:
-        raise SystemExit(f"Could not match the arena walls to the picture ({n_walls} walls found, "
-                         f"{share:.0%} of the floor's edge on them). Is the camera pointing at the arena?")
-    goals, seen = place_goals(median, view, length, width, acfg["goals_m"])
-    for name, was_seen in zip(("left", "right"), seen):
-        if not was_seen:
-            print(f"  the goal at the {name} end could not be made out: taken to be at its usual spot")
+        raise SystemExit(f"Could not match the sides of the floor to the picture ({n_walls} sides found, "
+                         f"{share:.0%} of the floor's edge on them). Is the camera pointing at the game?")
+    goals, seen = place_goals(median, view, length, width, acfg["goals_m"],
+                              look=acfg["white_goals"], must_show=acfg["goals_in_view"])
+    for end, was_seen in zip(("left", "right"), seen):
+        if acfg["white_goals"] and not was_seen:
+            print(f"  the goal at the {end} end could not be made out: taken to be at its usual spot")
 
     # The rest of the tool describes the court by where its four corners appear in
     # the picture, as fractions of the frame: left end first, then round.
     size = np.array([ANALYSIS_WIDTH, shape[0]])
     corners = view.project(np.array([[0, 0, 0], [0, width, 0], [length, width, 0], [length, 0, 0]], float))
     court = {
+        "venue": name,
         "corners": [[round(float(x), 5), round(float(y), 5)] for x, y in corners / size],
         "length_m": length,
         "width_m": width,

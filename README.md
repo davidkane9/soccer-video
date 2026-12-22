@@ -35,7 +35,7 @@ Run `soccer-video` with that environment active (`source .venv/bin/activate` in 
 
 ## Each game
 
-1. Film the game with the camera up high, seeing the whole floor and both goals.
+1. Film the game with the camera up high, seeing as much of the floor as it can and, where the place allows, both goals.
 2. Run `soccer-video FILM` (or `soccer-video FOLDER`).
 3. When your browser opens, go through the clips (see below), then press **Done**.
 
@@ -60,11 +60,11 @@ Your answers are saved as you give them. If you stop part-way, running the comma
 
 In the one game checked so far, the 80 clips included 20 of the 21 goals in a reel cut by hand.
 
-Working files go in a hidden `.soccer-video` folder beside the film (inside the folder, if you gave a folder of clips). Running the command again reuses the slow steps; add `--redo` to do them again, or `--redo-arena` to find only the arena and goals again (quick: the players and ball already found are kept). A new film with the same name as an old one is noticed and done from the start. Among the working files:
+Working files go in a hidden `.soccer-video` folder beside the film (inside the folder, if you gave a folder of clips). Running the command again reuses the slow steps; add `--redo` to do them again, or `--redo-arena` to find only the floor and goals again (quick: the players and ball already found are kept). A new film with the same name as an old one is noticed and done from the start. Among the working files:
 
 | File | Contents |
 |------|----------|
-| `court.jpg` | The picture the arena was found in, with the walls, a 5 m grid and the goals drawn on. Look here first if the results seem wrong. |
+| `court.jpg` | The picture the floor was found in, with its sides, a 5 m grid and the goals drawn on. Look here first if the results seem wrong. |
 | `goals.csv` | The goals you marked |
 | `review.csv` | Your answer for each clip |
 | `candidates.csv` | The moments offered for review, with their scores |
@@ -74,9 +74,9 @@ Working files go in a hidden `.soccer-video` folder beside the film (inside the 
 
 ## How it works
 
-**The arena.** The tool knows the arena: a walled rectangle 40.6 m by 23.1 m. The camera is put somewhere different for every game, so for each film it searches for the camera position, direction and lens that put the arena's walls on the edge of the green floor. The walls alone cannot tell a long lens far away from a wide one close up, so the players' heights are used to settle the scale. It is still the least exact part: positions near the camera can be a few metres out.
+**The venue.** The tool knows two places, listed under `venues` in the settings: a walled arena with green turf, 40.6 m by 23.1 m, and a gym with a wooden basketball floor edged in blue, 23.5 m by 15.2 m. It tells which one a film shows by the colour of the floor. The camera is put somewhere different for every game, so for each film it searches for the camera position, direction and lens that put the sides of the floor (the arena's walls, or the edge of the gym's wood) on the edge of the floor's colour in the picture. The sides alone cannot tell a long lens far away from a wide one close up, so the players' heights are used to settle the scale. It is still the least exact part: positions near the camera can be a few metres out.
 
-**The goals.** The goals are white frames that stay put while players move, so they stand out in the median of frames taken over three minutes. The tool looks for one in each half of the arena that stands up from the floor, which painted lines, cones and bags don't. A far goal is small and often hidden by players; when one cannot be made out, it is taken to be at its usual spot (`arena.goals_m` in the settings), and the tool says so.
+**The goals.** In the arena the goals are white frames that stay put while players move, so they stand out in the median of frames taken over three minutes. The tool looks for one in each half of the arena that stands up from the floor, which painted lines, cones and bags don't. A far goal is small and often hidden by players; when one cannot be made out, it is taken to be at its usual spot (`goals_m` under the venue in the settings), and the tool says so. In the gym the goals are small and not white, and the one under the camera is out of the picture, so both are taken to be at their usual spots, just past each end of the wood.
 
 **Players and ball.** YOLO finds players and ball-like objects four times a second. Cones, bottles and spare balls are often taken for the ball, so anything that stays in one place for a long time is ignored.
 
@@ -90,9 +90,9 @@ Players cannot be counted on to take the ball back to the middle after a goal, s
 
 The best-scoring moments, at least 20 seconds apart, are the ones you review.
 
-## When it can't find the arena
+## When it can't find the floor
 
-If the walls cannot be matched, or a goal is out of the picture, the command stops and says so rather than guessing. Look at `court.jpg`: the red outline should sit on the foot of the walls and the pink dots on the goals. If the goals are usually set up somewhere else, change `arena.goals_m`.
+If the picture shows neither venue's floor, or the sides of the floor cannot be matched, or (in the arena) a goal is out of the picture, the command stops and says so rather than guessing. Look at `court.jpg`: the red outline should sit on the foot of the walls, or the edge of the wood, and the pink dots on the goals. If the goals are usually set up somewhere else, change that venue's `goals_m`. A new place needs its own entry under `venues`: the colour and size of its floor, where the goals stand, and a typical camera view.
 
 ## Settings
 
@@ -104,7 +104,7 @@ Settings live in `soccer_video/default_config.yaml`. To change one for yourself,
 | `goals.candidates` | Raise it if goals are missing from the review; lower it for a shorter review. |
 | `goals.pre_s`, `goals.post_s` | How much to keep before and after the moment you press `G` |
 | `goals.before_s`, `goals.after_s` | How much of each possible goal the review shows |
-| `arena.goals_m` | Where the goals usually stand, if that changes |
+| `venues.NAME.goals_m` | Where the goals usually stand at that venue, if that changes |
 | `play.min_players` | Lower it for small games |
 | `cut.reencode` | Set to `true` for cuts exact to the frame (slower). The default cuts on keyframes, within a second or two. |
 
