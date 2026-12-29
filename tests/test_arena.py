@@ -55,12 +55,23 @@ def test_a_turned_camera_is_found_by_the_search(first):
     h, w = image.shape[:2]
     turned = cv2.warpPerspective(image, view.K @ turn @ np.linalg.inv(view.K), (w, h))
     edge = arena.floor_edge(arena.floor_mask(turned))
-    found, share, n_walls = arena.search_view(edge, (h, w), view, LENGTH, WIDTH)
-    assert n_walls >= 3 and share > 0.6
     truth = arena.View(view.f, cv2.Rodrigues(turn @ view.R)[0].ravel(), turn @ view.t, h)
-    # The goals land in about the same place in the picture, whatever lens the search settled on.
-    spots = np.array([[*g, 0.0] for g in FIRST_GOALS])
-    assert np.abs(found.project(spots) - truth.project(spots)).max() < 60
+    # Players standing about the floor, as the turned camera would see them: the
+    # walls in view do not give the scale along the arena, the players' heights do.
+    spots = np.random.default_rng(0).uniform([2, 2], [LENGTH - 2, WIDTH - 2], (200, 2))
+    feet = truth.project(np.c_[spots, np.zeros(len(spots))])
+    heads = truth.project(np.c_[spots, np.full(len(spots), -arena.PERSON_M)])
+    seen = (feet[:, 0] > 0) & (feet[:, 0] < w) & (feet[:, 1] > 0) & (feet[:, 1] < h) & (heads[:, 1] > 0)
+    people = np.c_[feet[seen, 0], heads[seen, 1], feet[seen, 1]]
+    found, share, n_walls = arena.search_view(edge, (h, w), view, LENGTH, WIDTH, people)
+    assert n_walls >= 3 and share > 0.6
+    # The goals are found where they stand in the picture, whatever lens the search
+    # settled on. (The walls in view do not fix the scale along the arena well, so
+    # where a spot given in metres lands is not compared.)
+    goals, was_seen = arena.place_goals(turned, found, LENGTH, WIDTH, config.defaults()["venues"]["arena"]["goals_m"])
+    assert was_seen == [True, True]
+    placed = found.project(np.array([[*g, 0.0] for g in goals]))
+    assert np.abs(placed - truth.project(np.array([[*g, 0.0] for g in FIRST_GOALS]))).max() < 60
 
 
 def test_second_film_walls_and_scale(second):

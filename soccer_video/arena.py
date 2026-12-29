@@ -122,6 +122,39 @@ def floor_mask(image: np.ndarray, floor: dict = TURF) -> np.ndarray:
     n, labels, stats, _ = cv2.connectedComponentsWithStats(same)
     if n < 2:
         return np.zeros(image.shape[:2], np.uint8)
+    whole = (labels == 1 + np.argmax(stats[1:, cv2.CC_STAT_AREA])).astype(np.uint8)
+    return _without_outside(whole, hsv)
+
+
+OUTSIDE_SHARE = 0.05         # a strip beyond a wall is at most this much of the floor
+
+
+def _without_outside(mask: np.ndarray, hsv: np.ndarray) -> np.ndarray:
+    """The floor without any strip of the same colour lying beyond a wall.
+
+    When a wall runs along the side of the picture, floor of the same colour
+    outside it can show past the wall's white top, and closing over painted
+    lines joins it to the floor. Such a strip is a small piece, cut off from
+    the rest by white, that runs off the picture; it is removed along with
+    the white beside it, so that the floor ends at the wall."""
+    import cv2
+    white = cv2.dilate(((hsv[..., 1] < 70) & (hsv[..., 2] > 180)).astype(np.uint8), np.ones((3, 3), np.uint8))
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(mask & (1 - white))
+    if n < 3:
+        return mask
+    h, w = mask.shape
+    main = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+    outside = np.zeros_like(mask)
+    for i in range(1, n):
+        x, y, bw, bh, area = stats[i]
+        at_side = x == 0 or y == 0 or x + bw == w or y + bh == h
+        if i != main and at_side and 200 <= area < OUTSIDE_SHARE * stats[main, cv2.CC_STAT_AREA]:
+            outside |= (labels == i).astype(np.uint8)
+    if not outside.any():
+        return mask
+    beside = white & cv2.dilate(outside, np.ones((41, 41), np.uint8))
+    kept = mask & (1 - (outside | beside))
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(kept)
     return (labels == 1 + np.argmax(stats[1:, cv2.CC_STAT_AREA])).astype(np.uint8)
 
 

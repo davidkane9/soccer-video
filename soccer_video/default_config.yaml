@@ -65,7 +65,7 @@ play:
   min_play_s: 20      # bursts of activity shorter than this are not play
 
 goals:
-  candidates: 80      # how many possible goals are offered for review
+  candidates: 40      # how many possible goals are offered for review
   restart_from_centre: false  # true for a game where play restarted from the middle after
                               # every goal: the line-up for the restart is then looked for too
   apart_s: 20         # two candidates are never closer together than this

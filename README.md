@@ -18,7 +18,7 @@ soccer-video ~/Desktop/soccer/tuesday
 
 The clips are joined in the order they were filmed (by the recording time each one carries, or by name if they have none). The joined film is only kept while the command runs. Every video in the folder counts as a clip of the game, except ones whose names start with `highlights`, so keep other videos out of it.
 
-The tool cannot tell a goal from a near miss well enough on its own, so it picks out the 80 moments most likely to be goals and shows them to you in your browser. You press one key for each. That takes about seven minutes for a game. Everything runs on your own computer with free tools.
+The tool cannot tell a goal from a near miss well enough on its own, so it picks out the 40 moments most likely to be goals and shows them to you in your browser. You press one key for each. That takes about four minutes for a game. Everything runs on your own computer with free tools.
 
 ## Setup (once)
 
@@ -58,7 +58,7 @@ After the last clip you see the goals you marked. If you remember a goal that wa
 
 Your answers are saved as you give them. If you stop part-way, running the command again carries on where you left off; once every clip has an answer it rebuilds the highlights without asking. `--review` goes through the clips again.
 
-In the one game checked so far, the 80 clips included 20 of the 21 goals in a reel cut by hand.
+In the two games checked so far, which had 45 goals between them, the best 40 clips of each included 33 of the goals and the best 80 included 42. Set `goals.candidates` to 80 to be offered more.
 
 Working files go in a hidden `.soccer-video` folder beside the film (inside the folder, if you gave a folder of clips). Running the command again reuses the slow steps; add `--redo` to do them again, or `--redo-arena` to find only the floor and goals again (quick: the players and ball already found are kept). A new film with the same name as an old one is noticed and done from the start. Among the working files:
 
