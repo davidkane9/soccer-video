@@ -297,9 +297,10 @@ def signs(sec: Seconds, cfg: dict) -> dict[str, np.ndarray]:
     }
 
 
-# How much each sign counts: all the same. Weights fitted to the one film with
-# a hand-made reel to compare against did no better on held-out parts of it.
-# Worth fitting again once several reviewed games give known goals.
+# How much each sign counts: all the same. Weights fitted to the answers from
+# four reviewed games (88 goals) found fewer of a held-out game's goals than
+# equal weights did, however they were fitted, and no re-weighting tried found
+# more of the goals in the one game with a reel cut by hand.
 WEIGHTS = {
     "slow_after": 1.0, "even_soon": 1.0, "middle_soon": 1.0, "middle_later": 1.0, "centred_soon": 1.0,
     "loud_now": 1.0, "loud_after": 1.0, "ball_at_goal": 1.0, "ball_lost_after": 1.0, "ball_at_centre_later": 1.0,
